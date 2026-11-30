@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Cubewright — Twisty Puzzle Lab</title>
+<meta name="description" content="A twisty puzzle workbench: 2x2 to 5x5, swipe-to-turn, seeded scrambles, an algorithm player, a WCA-style timer and PNG/CSV export.">
+<meta name="theme-color" content="#0a0c12">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#0a0c12; --bg2:#070910; --surf:#141a24; --surf2:#1b2330; --line:#28323f;
+  --txt:#e8edf5; --dim:#8b97a8; --dim2:#5e6b7d;
+  --acc:#4cc9f0; --acc2:#ffd166; --good:#5ddc9a; --bad:#ff6b6b;
+  --dock:210px;
+}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg); color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  overflow:hidden; display:flex; flex-direction:column;
+  font-variant-numeric:tabular-nums;
+}
+/* ---------- header ---------- */
+header{
+  flex:0 0 auto; display:flex; align-items:center; gap:10px;
+  padding:10px 14px; border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,#121926,#0d1220);
+  padding-top:max(10px,env(safe-area-inset-top));
+}
+.brand{display:flex;align-items:baseline;gap:8px;margin-right:auto;min-width:0}
+.brand b{font-size:15px;letter-spacing:.16em;font-weight:800}
+.brand span{font-size:10.5px;color:var(--dim2);letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sizes{display:flex;gap:4px;background:var(--bg2);padding:3px;border-radius:9px;border:1px solid var(--line)}
+.sizes button{
+  background:none;border:0;color:var(--dim);font:600 12px/1 system-ui;
+  padding:7px 9px;border-radius:6px;cursor:pointer;transition:.16s
+}
+.sizes button[aria-pressed=true]{background:var(--acc);color:#04202b;box-shadow:0 2px 10px rgba(76,201,240,.3)}
+#badge{
+  font:700 10.5px/1 system-ui;letter-spacing:.1em;padding:7px 10px;border-radius:999px;
+  border:1px solid var(--line);color:var(--dim2);background:var(--bg2);transition:.25s;white-space:nowrap
+}
+#badge.ok{color:#06281b;background:var(--good);border-color:transparent;box-shadow:0 0 18px rgba(93,220,154,.45)}
+/* ---------- stage ---------- */
+#stage{flex:1 1 auto;position:relative;min-height:0;touch-action:none}
+#cv{display:block;width:100%;height:100%;touch-action:none}
+.hud{position:absolute;pointer-events:none;font-variant-numeric:tabular-nums}
+#clock{
+  top:10px;left:12px;font:800 34px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:-.02em;color:var(--txt);text-shadow:0 2px 20px rgba(0,0,0,.7)
+}
+#clock.live{color:var(--acc2)}
+#clock.insp{color:var(--bad)}
+#clock small{display:block;font:600 10px/1.6 system-ui;letter-spacing:.14em;color:var(--dim2);margin-top:4px}
+#stats{top:12px;right:12px;text-align:right;font:600 11px/1.7 system-ui;color:var(--dim)}
+#stats b{color:var(--txt)}
+#scr{
+  bottom:8px;left:12px;right:12px;font:600 11px/1.5 ui-monospace,Menlo,monospace;
+  color:var(--dim2);word-break:break-word;max-height:3em;overflow:hidden
+}
+#toast{
+  position:absolute;left:50%;bottom:44px;transform:translate(-50%,14px);
+  background:#eaf2ff;color:#0b1220;font:700 12px/1 system-ui;padding:10px 15px;border-radius:999px;
+  opacity:0;transition:.3s cubic-bezier(.2,.9,.2,1);pointer-events:none;box-shadow:0 8px 30px rgba(0,0,0,.5)
+}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+/* ---------- move pad ---------- */
+#pad{
+  flex:0 0 auto;display:flex;gap:5px;padding:7px 10px;overflow-x:auto;
+  border-top:1px solid var(--line);background:#0d1220;scrollbar-width:none
+}
+#pad::-webkit-scrollbar{display:none}
+#pad button{
+  flex:0 0 auto;min-width:40px;height:38px;border-radius:9px;cursor:pointer;
+  background:var(--surf);border:1px solid var(--line);color:var(--txt);
+  font:700 13px/1 ui-monospace,Menlo,monospace;transition:transform .08s,background .15s
+}
+#pad button:active{transform:scale(.9);background:var(--acc);color:#04202b}
+#pad button.alt{color:var(--dim)}
+#pad button.tog[aria-pressed=true]{background:var(--acc2);color:#2b1d00;border-color:transparent}
+#pad .sep{flex:0 0 auto;width:1px;background:var(--line);margin:4px 3px}
+/* ---------- dock ---------- */
+#dock{flex:0 0 auto;border-top:1px solid var(--line);background:linear-gradient(180deg,#121926,#0b1018);
+  padding-bottom:env(safe-area-inset-bottom)}
+.tabs{display:flex;gap:2px;padding:6px 8px 0}
+.tabs button{
+  flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim2);
+  font:700 11px/1 system-ui;letter-spacing:.1em;padding:9px 4px;cursor:pointer;transition:.16s
+}
+.tabs button[aria-pressed=true]{color:var(--txt);border-bottom-color:var(--acc)}
+.panes{height:var(--dock);overflow-y:auto;padding:10px 12px 12px;-webkit-overflow-scrolling:touch}
+.pane{display:none;animation:fade .2s ease}
+.pane.on{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+.row{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:9px}
+.btn{
+  background:var(--surf);border:1px solid var(--line);color:var(--txt);
+  font:700 12px/1 system-ui;padding:9px 12px;border-radius:9px;cursor:pointer;transition:.14s
+}
+.btn:hover{background:var(--surf2);border-color:#3a475a}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--acc);color:#04202b;border-color:transparent}
+.btn.warm{background:var(--acc2);color:#2b1d00;border-color:transparent}
+.btn.gho{background:none;color:var(--dim)}
+.btn[disabled]{opacity:.4;cursor:default}
+label.fld{display:flex;align-items:center;gap:8px;font:600 11px/1 system-ui;color:var(--dim);flex:1 1 150px}
+label.fld input[type=range]{flex:1;min-width:70px}
+input[type=text]{
+  background:var(--bg2);border:1px solid var(--line);color:var(--txt);border-radius:8px;
+  padding:9px 10px;font:600 12px/1 ui-monospace,Menlo,monospace;min-width:0
+}
+textarea{
+  width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--txt);border-radius:9px;
+  padding:9px 10px;font:600 12.5px/1.6 ui-monospace,Menlo,monospace;resize:vertical;min-height:52px
+}
+select{
+  background:var(--bg2);border:1px solid var(--line);color:var(--txt);border-radius:8px;
+  padding:8px 9px;font:600 12px/1 system-ui;cursor:pointer
+}
+input[type=range]{
+  -webkit-appearance:none;appearance:none;height:4px;border-radius:3px;background:var(--line);outline:0
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--acc);
+  box-shadow:0 1px 6px rgba(0,0,0,.5);cursor:pointer
+}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:var(--acc);cursor:pointer}
+.chk{display:flex;align-items:center;gap:7px;font:600 11px/1 system-ui;color:var(--dim);cursor:pointer}
+.chk input{width:16px;height:16px;accent-color:var(--acc)}
+.hint{font:500 10.5px/1.5 system-ui;color:var(--dim2);margin:2px 0 9px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.chip{
+  background:var(--surf);border:1px solid var(--line);color:var(--dim);border-radius:8px;
+  padding:9px 8px;font:700 11px/1.2 system-ui;cursor:pointer;text-align:left;transition:.14s
+}
+.chip:hover{background:var(--surf2);color:var(--txt)}
+.chip b{display:block;color:var(--txt);font-size:11.5px}
+.chip i{display:block;font:500 9.5px/1.4 ui-monospace,Menlo,monospace;color:var(--dim2);margin-top:3px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.hist{width:100%;border-collapse:collapse;font:600 11px/1 system-ui}
+table.hist th{color:var(--dim2);font-size:9.5px;letter-spacing:.09em;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+table.hist td{padding:5px 6px;border-bottom:1px solid #1b2330;color:var(--dim)}
+table.hist td b{color:var(--txt)}
+.steps{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
+.steps span{
+  font:700 11px/1 ui-monospace,Menlo,monospace;padding:6px 7px;border-radius:6px;
+  background:var(--bg2);border:1px solid var(--line);color:var(--dim2)
+}
+.steps span.now{background:var(--acc2);color:#2b1d00;border-color:transparent}
+.steps span.done{color:var(--txt)}
+.sw{display:inline-flex;gap:3px;vertical-align:middle;margin-left:6px}
+.sw i{width:11px;height:11px;border-radius:3px;display:block}
+@media(max-width:560px){
+  :root{--dock:188px}
+  .brand span{display:none}
+  #clock{font-size:26px}
+}
+@media(max-width:430px){
+  header{gap:7px;padding:9px 10px}
+  .brand b{font-size:12.5px;letter-spacing:.1em}
+  .sizes button{padding:6px 6px;font-size:11px}
+  #badge{font-size:9px;padding:6px 8px;letter-spacing:.06em}
+}
+@media(min-width:900px){
+  body{display:grid;grid-template-columns:1fr 330px;grid-template-rows:auto 1fr auto;height:100%}
+  header{grid-column:1/3}
+  #stage{grid-column:1;grid-row:2}
+  #pad{grid-column:1;grid-row:3}
+  #dock{grid-column:2;grid-row:2/4;border-top:0;border-left:1px solid var(--line);display:flex;flex-direction:column}
+  .panes{height:auto;flex:1}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>CUBEWRIGHT</b><span>twisty puzzle lab</span></div>
+  <div class="sizes" id="sizes"></div>
+  <div id="badge">SCRAMBLED</div>
+</header>
+
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <div class="hud" id="clock">0.00<small>READY · TAP TIMER</small></div>
+  <div class="hud" id="stats"></div>
+  <div class="hud" id="scr"></div>
+  <div id="toast"></div>
+</div>
+
+<div id="pad"></div>
+
+<div id="dock">
+  <div class="tabs" id="tabs">
+    <button data-p="play" aria-pressed="true">PLAY</button>
+    <button data-p="algs" aria-pressed="false">ALGS</button>
+    <button data-p="look" aria-pressed="false">LOOK</button>
+  </div>
+  <div class="panes">
+    <!-- PLAY -->
+    <div class="pane on" id="pane-play">
+      <div class="row">
+        <button class="btn pri" id="bScramble">Scramble</button>
+        <button class="btn" id="bTimer">Start timer</button>
+        <button class="btn gho" id="bSolved">Reset to solved</button>
+      </div>
+      <div class="row">
+        <label class="fld" style="flex:1 1 170px">SEED
+          <input type="text" id="seed" spellcheck="false" style="flex:1">
+        </label>
+        <button class="btn" id="bDice">⟳</button>
+        <button class="btn" id="bShare">Copy share link</button>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="cInsp"> 15s inspection</label>
+        <label class="chk"><input type="checkbox" id="cAuto" checked> auto-stop on solve</label>
+      </div>
+      <div class="hint">Swipe a sticker to turn that layer · drag the background to orbit · keys <b>u r f d l b m e s x y z</b> (hold Shift for prime).</div>
+      <div class="row" style="margin-bottom:4px">
+        <strong style="font:700 10px/1 system-ui;letter-spacing:.12em;color:var(--dim2)">SESSION</strong>
+        <button class="btn gho" id="bCsv" style="margin-left:auto;padding:5px 9px">Export CSV</button>
+        <button class="btn gho" id="bClear" style="padding:5px 9px">Clear</button>
+      </div>
+      <div id="histWrap"></div>
+    </div>
+    <!-- ALGS -->
+    <div class="pane" id="pane-algs">
+      <textarea id="algIn" spellcheck="false" placeholder="R U R' U' — type any algorithm"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="bPrev">◀</button>
+        <button class="btn pri" id="bPlay">▶ Play</button>
+        <button class="btn" id="bNext">▶</button>
+        <button class="btn gho" id="bAlgReset">⟲ From solved</button>
+        <label class="chk" style="margin-left:auto"><input type="checkbox" id="cLoop"> loop</label>
+      </div>
+      <div class="steps" id="steps"></div>
+      <div class="hint" id="algMsg">Patterns start from a solved cube. Algorithms apply where you are.</div>
+      <div class="grid3" id="algLib"></div>
+    </div>
+    <!-- LOOK -->
+    <div class="pane" id="pane-look">
+      <div class="row">
+        <label class="fld" style="flex:1 1 100%">SCHEME <select id="scheme"></select>
+          <span class="sw" id="swatch"></span></label>
+      </div>
+      <div class="row">
+        <label class="fld">GAP <input type="range" id="rGap" min="0" max="26" value="12"></label>
+        <label class="fld">LENS <input type="range" id="rLens" min="34" max="120" value="42"></label>
+      </div>
+      <div class="row">
+        <label class="fld">SPEED <input type="range" id="rSpeed" min="60" max="420" value="190"></label>
+        <label class="fld">LIGHT <input type="range" id="rLight" min="0" max="100" value="62"></label>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="cSound" checked> turn clicks</label>
+        <label class="chk"><input type="checkbox" id="cSpin"> idle spin</label>
+      </div>
+      <div class="row">
+        <button class="btn warm" id="bPng">Export PNG</button>
+        <button class="btn gho" id="bView">Reset view</button>
+      </div>
+      <div class="hint">Everything here is saved in this browser. The PNG is rendered at 2× for a crisp 1600px-ish image.</div>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ===================================================================
+   CUBEWRIGHT — twisty puzzle lab
+   Engine: every cubie carries an integer position and an integer 3x3
+   orientation matrix. Layer turns are exact 90-degree integer matrix
+   products, so the state never drifts no matter how long you play.
+   =================================================================== */
+
+/* ---------- 1. maths ---------- */
+// +90 degree rotations about +X, +Y, +Z (right-handed)
+const RP = [
+  [1, 0, 0, 0, 0, -1, 0, 1, 0],   // (x,y,z) -> (x,-z,y)
+  [0, 0, 1, 0, 1, 0, -1, 0, 0],   // (x,y,z) -> (z,y,-x)
+  [0, -1, 0, 1, 0, 0, 0, 0, 1]    // (x,y,z) -> (-y,x,z)
+];
+const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+function mul(a, b) { // a*b, row-major 3x3
+  const o = new Int8Array(9);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
+  }
+  return o;
+}
+function mv(m, v) {
+  return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+          m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+          m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+}
+function matPow(axis, k) {
+  k = ((k % 4) + 4) % 4;
+  let m = IDENT;
+  for (let i = 0; i < k; i++) m = mul(RP[axis], m);
+  return m;
+}
+// continuous rotation of v about +axis by angle a (matches RP at a=PI/2)
+function spin(axis, a, v) {
+  const c = Math.cos(a), s = Math.sin(a), [x, y, z] = v;
+  if (axis === 0) return [x, y * c - z * s, y * s + z * c];
+  if (axis === 1) return [x * c + z * s, y, -x * s + z * c];
+  return [x * c - y * s, x * s + y * c, z];
+}
+
+/* ---------- 2. faces ---------- */
+// order U R F D L B — index doubles as local-sticker index and colour index
+const FACE = ['U', 'R', 'F', 'D', 'L', 'B'];
+const DIRS = [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0], [-1, 0, 0], [0, 0, -1]];
+const AX = [1, 0, 2, 1, 0, 2];      // axis of each face
+const SG = [1, 1, 1, -1, -1, -1];   // outward sign of each face along its axis
+
+// Four corners of each local face on a unit cube of half-size 1, always wound
+// counter-clockwise as seen from outside. u x v = +e_axis, which only points
+// outward for U/R/F, so D/L/B take u and v the other way round.
+const CORN = DIRS.map((d, i) => {
+  const a = AX[i];
+  let u = [0, 0, 0], v = [0, 0, 0];
+  u[(a + 1) % 3] = 1; v[(a + 2) % 3] = 1;
+  if (SG[i] < 0) { const t = u; u = v; v = t; }
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) =>
+    [d[0] + u[0] * s + v[0] * t, d[1] + u[1] * s + v[1] * t, d[2] + u[2] * s + v[2] * t]);
+});
+
+/* ---------- 3. cube state ---------- */
+let N = 3;            // puzzle size
+let cubies = [];      // {p:[x,y,z] doubled coords, m:Int8Array(9)}
+let history = [];     // applied moves (for undo / share)
+let redoStack = [];
+
+function buildCube(n) {
+  N = n; cubies = []; history = []; redoStack = [];
+  const lim = n - 1;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) {
+    const p = [2 * i - lim, 2 * j - lim, 2 * k - lim];
+    // drop fully interior cubies: nothing of them is ever visible
+    if (Math.abs(p[0]) !== lim && Math.abs(p[1]) !== lim && Math.abs(p[2]) !== lim) continue;
+    cubies.push({ p, m: Int8Array.from(IDENT) });
+  }
+}
+
+// rotate every cubie whose coordinate on `axis` is in `coords` by k*90 deg about +axis
+function rotateLayer(axis, coords, k) {
+  const m = matPow(axis, k);
+  for (const cb of cubies) {
+    if (coords.indexOf(cb.p[axis]) < 0) continue;
+    cb.p = mv(m, cb.p);
+    cb.m = mul(m, cb.m);
+  }
+}
+
+/* A move is {axis, coords[], k, label}. k counts +90deg turns about the
+   POSITIVE axis; a clockwise turn of a face is -90 deg about its own
+   outward normal, hence k = -cw*sign. */
+const MOVE_RE = /^([UDLRFBudlrfbMESxyz])(w?)(['2]?)$/;
+
+function parseMove(tok) {
+  const m = MOVE_RE.exec(tok);
+  if (!m) return null;
+  let [, ch, w, suf] = m;
+  const cw = suf === "'" ? -1 : suf === '2' ? 2 : 1;
+  const lim = N - 1;
+  const lower = ch >= 'a' && ch <= 'z' && 'udlrfb'.indexOf(ch) >= 0;
+  if (lower) { ch = ch.toUpperCase(); w = 'w'; }
+
+  if (ch === 'x' || ch === 'y' || ch === 'z') {
+    const axis = ch === 'x' ? 0 : ch === 'y' ? 1 : 2;
+    const coords = [];
+    for (let c = -lim; c <= lim; c += 2) coords.push(c);
+    return { axis, coords, k: -cw, label: ch + suf };
+  }
+  if (ch === 'M' || ch === 'E' || ch === 'S') {
+    // slice moves follow L, D and F respectively
+    const axis = ch === 'M' ? 0 : ch === 'E' ? 1 : 2;
+    const sign = ch === 'S' ? 1 : -1;
+    const coords = [];
+    for (let c = -lim + 2; c <= lim - 2; c += 2) coords.push(c);
+    if (!coords.length) return null;        // 2x2 has no inner slice
+    return { axis, coords, k: -cw * sign, label: ch + suf };
+  }
+  const fi = FACE.indexOf(ch);
+  if (fi < 0) return null;
+  const axis = AX[fi], s = SG[fi];
+  const coords = [s * lim];
+  if (w) {
+    if (N < 3) return null;                 // "wide" on a 2x2 is a whole-cube turn
+    coords.push(s * (lim - 2));
+  }
+  return { axis, coords, k: -cw * s, label: ch + (w ? 'w' : '') + suf };
+}
+
+function parseAlg(str) {
+  const out = [];
+  for (const tok of String(str).trim().split(/[\s,]+/)) {
+    if (!tok) continue;
+    const mv2 = parseMove(tok.replace(/[’‘]/g, "'").replace(/^2([UDLRFB])$/, '$1w'));
+    if (mv2) out.push(mv2); else out.push({ bad: tok });
+  }
+  return out;
+}
+
+function invertMove(m) {
+  return { axis: m.axis, coords: m.coords, k: -m.k, label: m.label };
+}
+
+/* ---------- 4. solved test ---------- */
+function isSolved() {
+  const seen = [null, null, null, null, null, null];
+  for (const cb of cubies) {
+    for (let i = 0; i < 6; i++) {
+      const wn = mv(cb.m, DIRS[i]);
+      const a = wn[0] ? 0 : wn[1] ? 1 : 2;
+      if (cb.p[a] * wn[a] !== N - 1) continue;          // not an outer face
+      // which world face this sticker now points at
+      const key = a === 1 ? (wn[1] > 0 ? 0 : 3) : a === 0 ? (wn[0] > 0 ? 1 : 4) : (wn[2] > 0 ? 2 : 5);
+      if (seen[key] === null) seen[key] = i;
+      else if (seen[key] !== i) return false;
+    }
+  }
+  return true;
+}
+
+/* ---------- 5. seeded randomness + scrambles ---------- */
+function hashSeed(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+function mulberry32(a) {
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const SCRAMBLE_LEN = { 2: 11, 3: 21, 4: 42, 5: 58 };
+
+function makeScramble(n, seed) {
+  const rnd = mulberry32(hashSeed(seed + '|' + n));
+  const len = SCRAMBLE_LEN[n] || 20;
+  const sufs = ["", "'", "2"];
+  const out = [];
+  let lastAxis = -1, prevAxis = -1;
+  for (let i = 0; i < len; i++) {
+    let fi, axis, tries = 0;
+    do {
+      fi = Math.floor(rnd() * 6); axis = AX[fi]; tries++;
+    } while (tries < 40 && (axis === lastAxis || (axis === prevAxis && lastAxis === prevAxis)));
+    prevAxis = lastAxis; lastAxis = axis;
+    const wide = n >= 4 && rnd() < 0.42 ? 'w' : '';
+    out.push(FACE[fi] + wide + sufs[Math.floor(rnd() * 3)]);
+  }
+  return out.join(' ');
+}
+function randomSeed() {
+  const w = ['copper', 'lattice', 'quartz', 'ember', 'drift', 'kestrel', 'vellum', 'onyx',
+             'thimble', 'cobalt', 'rhubarb', 'pivot', 'saffron', 'glacier', 'tangle', 'nimbus'];
+  const r = Math.random;
+  return w[Math.floor(r() * w.length)] + '-' + (100 + Math.floor(r() * 900));
+}
+
+/* ---------- 6. look & feel ---------- */
+const SCHEMES = {
+  classic: { name: 'Classic', plastic: '#0e1117', cols: ['#f6f7fb', '#e5342c', '#1ca84f', '#ffd400', '#ff7b1c', '#2355d8'] },
+  japanese:{ name: 'Japanese', plastic:'#0e1117', cols: ['#f6f7fb', '#e5342c', '#1ca84f', '#2355d8', '#ff7b1c', '#ffd400'] },
+  pastel:  { name: 'Pastel',  plastic: '#1a1b22', cols: ['#f4f1ea', '#ef9a9a', '#9fd8a7', '#f7dd92', '#f3b283', '#9db9ef'] },
+  neon:    { name: 'Neon',    plastic: '#05060a', cols: ['#eafcff', '#ff2d6f', '#2bff95', '#ffe14d', '#ff8a2b', '#2bb4ff'] },
+  carbon:  { name: 'Carbon',  plastic: '#07080c', cols: ['#e9edf4', '#9aa6b8', '#6d7a8d', '#c3cbd8', '#4f5a69', '#333c49'] }
+};
+// sticker colour per face index U R F D L B
+let scheme = 'classic';
+const cols = () => SCHEMES[scheme].cols;
+
+const S = {           // persisted settings
+  size: 3, scheme: 'classic', gap: 12, lens: 42, speed: 190, light: 62,
+  sound: true, spin: false, insp: false, auto: true
+};
+const LS = 'cubewright.v1';
+function saveLS() {
+  try { localStorage.setItem(LS, JSON.stringify({ s: S, h: solves })); } catch (e) { }
+}
+function loadLS() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LS) || 'null');
+    if (d && d.s) Object.assign(S, d.s);
+    if (d && Array.isArray(d.h)) solves = d.h.slice(-60);
+  } catch (e) { }
+}
+
+/* ---------- 7. renderer ---------- */
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+let yaw = Math.PI - 0.72, pitch = -0.52;   // the U-F-R corner
+let anim = null;          // {axis, coords, k, t, dur}
+let quads = [];           // hit-test cache, built every frame, nearest first
+let needsDraw = true;
+
+function resize() {
+  const r = cv.getBoundingClientRect();
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = Math.max(1, Math.round(r.width)); H = Math.max(1, Math.round(r.height));
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  needsDraw = true;
+}
+
+/* Project a doubled-unit point to screen; returns [sx, sy, depth].
+   The scale is fitted to the cube's eight corners every frame, so LENS
+   changes how much perspective you get, not how big the puzzle looks,
+   and a 5x5 fills the same box a 2x2 does. The corners used are the
+   static ones, so a layer swinging out mid-turn never makes it pulse. */
+function makeCam() {
+  const half = N;                      // cube half-extent in doubled units
+  const dist = Math.max(3.4, S.lens / 10);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const ox = W / 2, oy = H / 2;
+  const raw = function (X, Y, Z) {
+    const x1 = X * cy + Z * sy, z1 = -X * sy + Z * cy;
+    const y1 = Y * cp - z1 * sp, z2 = Y * sp + z1 * cp;
+    const d = Math.max(0.05, z2 + dist);
+    return [x1 / d, y1 / d, d];
+  };
+  let mx = 1e-6, my = 1e-6;
+  for (let i = 0; i < 8; i++) {
+    const q = raw((i & 1) ? 1 : -1, (i & 2) ? 1 : -1, (i & 4) ? 1 : -1);
+    mx = Math.max(mx, Math.abs(q[0])); my = Math.max(my, Math.abs(q[1]));
+  }
+  const K = Math.min(W * 0.46 / mx, H * 0.44 / my);
+  return function (v) {
+    const q = raw(v[0] / half, v[1] / half, v[2] / half);
+    return [ox - q[0] * K, oy - q[1] * K, q[2]];
+  };
+}
+// distance from the eye to the cube centre, in doubled units
+function camDist() { return Math.max(3.4, S.lens / 10) * N; }
+// rotate a direction into view space (for lighting)
+function toView(v) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const x1 = v[0] * cy + v[2] * sy, z1 = -v[0] * sy + v[2] * cy;
+  return [x1, v[1] * cp - z1 * sp, v[1] * sp + z1 * cp];
+}
+const LIGHT = (() => { const l = [0.34, 0.76, -0.56]; const n = Math.hypot(...l); return l.map(v => v / n); })();
+
+function shade(hex, lum) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const c = v => Math.max(0, Math.min(255, Math.round(v * lum)));
+  return 'rgb(' + c(r) + ',' + c(g) + ',' + c(b) + ')';
+}
+function roundPoly(p, r) {
+  ctx.beginPath();
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], z = p[(i + p.length - 1) % p.length];
+    const la = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, lz = Math.hypot(a[0] - z[0], a[1] - z[1]) || 1;
+    const ra = Math.min(r, la * 0.44), rz = Math.min(r, lz * 0.44);
+    const e1 = [a[0] + (z[0] - a[0]) / lz * rz, a[1] + (z[1] - a[1]) / lz * rz];
+    const e2 = [a[0] + (b[0] - a[0]) / la * ra, a[1] + (b[1] - a[1]) / la * ra];
+    if (i === 0) ctx.moveTo(e1[0], e1[1]); else ctx.lineTo(e1[0], e1[1]);
+    ctx.quadraticCurveTo(a[0], a[1], e2[0], e2[1]);
+  }
+  ctx.closePath();
+}
+
+function draw() {
+  const g = ctx;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // backdrop
+  const bg = g.createRadialGradient(W * 0.5, H * 0.42, 0, W * 0.5, H * 0.42, Math.max(W, H) * 0.78);
+  bg.addColorStop(0, '#182230'); bg.addColorStop(0.55, '#0d131d'); bg.addColorStop(1, '#070910');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  const cam = makeCam();
+  const lim = N - 1;
+  const half = N;
+  const gap = S.gap / 100;                       // sticker inset, 0..0.26
+  const lightMix = S.light / 100;
+  const plastic = SCHEMES[scheme].plastic;
+  const C = cols();
+  const ang = anim ? anim.k * (Math.PI / 2) * easeTurn(anim.t) : 0;
+  const eye = camDist();
+
+  const faces = [];
+  for (const cb of cubies) {
+    const moving = anim && anim.coords.indexOf(cb.p[anim.axis]) >= 0;
+    for (let i = 0; i < 6; i++) {
+      let wn = mv(cb.m, DIRS[i]);
+      const wa = wn[0] ? 0 : wn[1] ? 1 : 2;
+      const outer = cb.p[wa] * wn[wa] === lim;   // sticker, not interior plastic
+      if (!outer && !anim) continue;             // at rest, inner walls are sealed in
+      if (moving) wn = spin(anim.axis, ang, wn);
+      const vn = toView(wn);
+      // face centre, in world then view space
+      const fo = mv(cb.m, DIRS[i]);
+      let wc = [cb.p[0] + fo[0], cb.p[1] + fo[1], cb.p[2] + fo[2]];
+      if (moving) wc = spin(anim.axis, ang, wc);
+      const vc = toView(wc);
+      // the eye sits at (0, 0, -eye) in view space looking down +z; a face is
+      // visible when its outward normal leans back toward the eye
+      if (vn[0] * vc[0] + vn[1] * vc[1] + vn[2] * (vc[2] + eye) >= 0) continue;
+      const pts = CORN[i].map(lc => {
+        // corner in world space, then swung along with the layer if it is turning
+        const o = mv(cb.m, lc);
+        let wp = [cb.p[0] + o[0], cb.p[1] + o[1], cb.p[2] + o[2]];
+        if (moving) wp = spin(anim.axis, ang, wp);
+        return cam(wp);
+      });
+      const depth = (pts[0][2] + pts[1][2] + pts[2][2] + pts[3][2]) / 4;
+      const lum = 0.42 + lightMix * Math.max(0, vn[0] * LIGHT[0] + vn[1] * LIGHT[1] + vn[2] * LIGHT[2]);
+      faces.push({ pts, depth, outer, i, cb, wn, lum });
+    }
+  }
+  faces.sort((a, b) => b.depth - a.depth);       // painter: far to near
+
+  quads = [];
+  const scale = Math.min(W, H) / half;
+  for (const f of faces) {
+    // plastic body
+    g.fillStyle = shade(plastic, 0.7 + f.lum * 0.5);
+    roundPoly(f.pts, scale * 0.055);
+    g.fill();
+    if (!f.outer) continue;
+    // sticker, inset toward the face centre
+    const cx = (f.pts[0][0] + f.pts[1][0] + f.pts[2][0] + f.pts[3][0]) / 4;
+    const cyy = (f.pts[0][1] + f.pts[1][1] + f.pts[2][1] + f.pts[3][1]) / 4;
+    const k = 1 - gap;
+    const sp2 = f.pts.map(p => [cx + (p[0] - cx) * k, cyy + (p[1] - cyy) * k]);
+    g.fillStyle = shade(C[f.i], f.lum * 1.18);
+    roundPoly(sp2, scale * 0.085);
+    g.fill();
+    // soft top-edge sheen
+    const gr = g.createLinearGradient(sp2[0][0], sp2[0][1], sp2[2][0], sp2[2][1]);
+    gr.addColorStop(0, 'rgba(255,255,255,' + (0.16 * f.lum).toFixed(3) + ')');
+    gr.addColorStop(0.65, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fill();
+    quads.push({ pts: sp2, full: f.pts, depth: f.depth, cb: f.cb, wn: f.wn, face: f.i });
+  }
+  quads.sort((a, b) => a.depth - b.depth);       // nearest first for hit tests
+}
+function easeTurn(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+/* ---------- 8. animation loop ---------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(64, now - last); last = now;
+  tickUI(dt);
+  if (anim) {
+    anim.t += dt / anim.dur;
+    if (anim.t >= 1) { commitAnim(); } 
+    needsDraw = true;
+  }
+  if (S.spin && !dragging) { yaw -= dt * 0.00022; needsDraw = true; }
+  if (needsDraw) { needsDraw = false; draw(); }
+  requestAnimationFrame(frame);
+}
+function commitAnim() {
+  const a = anim; anim = null;
+  rotateLayer(a.axis, a.coords, a.k);
+  if (a.record) { history.push({ axis: a.axis, coords: a.coords, k: a.k, label: a.label }); redoStack.length = 0; }
+  if (a.onDone) a.onDone();
+  afterMove();
+}
+// queue is drained one move at a time so algorithms play back cleanly
+const queue = [];
+function pushMove(m, opt) {
+  queue.push(Object.assign({ record: true }, m, opt || {}));
+  pump();
+}
+function pump() {
+  if (anim || !queue.length) return;
+  const m = queue.shift();
+  if (m.instant || S.speed < 70 || queue.length > 10) {
+    rotateLayer(m.axis, m.coords, m.k);
+    if (m.record) { history.push({ axis: m.axis, coords: m.coords, k: m.k, label: m.label }); redoStack.length = 0; }
+    if (m.onDone) m.onDone();
+    afterMove(); needsDraw = true;
+    pump(); return;
+  }
+  anim = Object.assign({ t: 0, dur: Math.max(40, S.speed * (Math.abs(m.k) === 2 ? 1.5 : 1)) }, m);
+  click(Math.abs(m.k) === 2 ? 0.8 : 1);
+  needsDraw = true;
+}
+// land the in-flight turn and everything queued behind it, immediately
+function flush() {
+  if (anim) { anim.t = 1; commitAnim(); }
+  while (queue.length) {
+    const m = queue.shift();
+    rotateLayer(m.axis, m.coords, m.k);
+    if (m.record) { history.push({ axis: m.axis, coords: m.coords, k: m.k, label: m.label }); redoStack.length = 0; }
+    if (m.onDone) m.onDone();
+  }
+  afterMove(); needsDraw = true;
+}
+function applyInstant(moves) {
+  for (const m of moves) {
+    if (m.bad) continue;
+    rotateLayer(m.axis, m.coords, m.k);
+    history.push({ axis: m.axis, coords: m.coords, k: m.k, label: m.label });
+  }
+  redoStack.length = 0; afterMove(); needsDraw = true;
+}
+
+/* ---------- 9. pointer input ---------- */
+let dragging = null;      // {mode:'orbit'|'turn', ...}
+function pointInPoly(x, y, p) {
+  let inside = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const xi = p[i][0], yi = p[i][1], xj = p[j][0], yj = p[j][1];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+function pickSticker(x, y) {
+  for (const q of quads) if (pointInPoly(x, y, q.full)) return q;
+  return null;
+}
+function localXY(e) {
+  const r = cv.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+
+/* Turn a screen drag on a sticker into a layer turn.
+   The sticker's face is axis-aligned in world space, so the two in-plane
+   directions are just the other two world axes. We project each of the four
+   candidates to the screen, take the best match for the drag, then the turn
+   axis is (normal x direction). */
+function resolveTurn(q, dx, dy) {
+  const cam = makeCam();
+  const wa = q.wn[0] ? 0 : q.wn[1] ? 1 : 2;
+  const base = [q.cb.p[0] + q.wn[0], q.cb.p[1] + q.wn[1], q.cb.p[2] + q.wn[2]];
+  const o = cam(base);
+  const dl = Math.hypot(dx, dy) || 1;
+  let best = null;
+  for (let a = 0; a < 3; a++) {
+    if (a === wa) continue;
+    for (const s of [1, -1]) {
+      const t = [0, 0, 0]; t[a] = s;
+      const probe = cam([base[0] + t[0] * 0.6, base[1] + t[1] * 0.6, base[2] + t[2] * 0.6]);
+      const vx = probe[0] - o[0], vy = probe[1] - o[1];
+      const vl = Math.hypot(vx, vy) || 1;
+      const dot = (vx * dx + vy * dy) / (vl * dl);
+      if (!best || dot > best.dot) best = { dot, t };
+    }
+  }
+  if (!best || best.dot < 0.18) return null;
+  // axis = normal x direction  (rotating +90 about it pushes the sticker along t)
+  const n = q.wn, t = best.t;
+  const A = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]];
+  const ax = A[0] ? 0 : A[1] ? 1 : 2;
+  const k = A[ax] > 0 ? 1 : -1;
+  return { axis: ax, coords: [q.cb.p[ax]], k, label: labelFor(ax, q.cb.p[ax], k) };
+}
+// best-effort standard notation for a turn found by swiping
+function labelFor(axis, coord, k) {
+  const lim = N - 1;
+  for (let fi = 0; fi < 6; fi++) {
+    if (AX[fi] !== axis) continue;
+    const s = SG[fi];
+    if (coord !== s * lim) continue;
+    const cw = -k * s;
+    return FACE[fi] + (cw === -1 ? "'" : cw === 2 ? '2' : '');
+  }
+  // inner slice: name it after the nearer face, "3U" style
+  let bestFi = -1, bestD = 99;
+  for (let fi = 0; fi < 6; fi++) {
+    if (AX[fi] !== axis) continue;
+    const d = (lim - coord * SG[fi]) / 2 + 1;
+    if (d < bestD) { bestD = d; bestFi = fi; }
+  }
+  const cw = -k * SG[bestFi];
+  return (bestD > 1 ? bestD : '') + FACE[bestFi] + (cw === -1 ? "'" : cw === 2 ? '2' : '');
+}
+
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  armAudio();
+  const [x, y] = localXY(e);
+  const q = (e.button === 2 || e.shiftKey) ? null : pickSticker(x, y);
+  dragging = q
+    ? { mode: 'turn', q, x0: x, y0: y, fired: false }
+    : { mode: 'orbit', x0: x, y0: y, yaw0: yaw, pitch0: pitch };
+});
+cv.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const [x, y] = localXY(e);
+  if (dragging.mode === 'orbit') {
+    yaw = dragging.yaw0 + (x - dragging.x0) * 0.0095;
+    pitch = Math.max(-1.45, Math.min(1.45, dragging.pitch0 - (y - dragging.y0) * 0.0095));
+    needsDraw = true;
+    return;
+  }
+  if (dragging.fired) return;
+  const dx = x - dragging.x0, dy = y - dragging.y0;
+  if (Math.hypot(dx, dy) < 16) return;
+  const turn = resolveTurn(dragging.q, dx, dy);
+  dragging.fired = true;
+  if (turn) {
+    if (wideMode && N >= 3) {
+      const lim = N - 1, c = turn.coords[0];
+      if (Math.abs(c) === lim) turn.coords = [c, c - Math.sign(c) * 2], turn.label += 'w';
+    }
+    pushMove(turn);
+  }
+});
+function endDrag() { dragging = null; }
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  S.lens = Math.max(34, Math.min(120, S.lens + Math.sign(e.deltaY) * 3));
+  byId('rLens').value = S.lens; needsDraw = true; saveLS();
+}, { passive: false });
+
+/* ---------- 10. keyboard ---------- */
+const KEYMAP = 'urfdlbmesxyz';
+addEventListener('keydown', e => {
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ''))) return;
+  if (e.metaKey || e.ctrlKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    if (k === 'y') { e.preventDefault(); redo(); }
+    return;
+  }
+  if (e.key === ' ') { e.preventDefault(); armAudio(); timerTap(); return; }
+  if (e.key === 'Backspace') { e.preventDefault(); undo(); return; }
+  const lk = e.key.toLowerCase();
+  if (KEYMAP.indexOf(lk) >= 0 && lk.length === 1) {
+    const isRot = 'xyz'.indexOf(lk) >= 0;
+    const prime = e.shiftKey || (e.key.length === 1 && e.key !== lk);
+    let tok = isRot ? lk : lk.toUpperCase();
+    if (wideMode && !isRot && 'mes'.indexOf(lk) < 0 && N >= 3) tok += 'w';
+    if (prime) tok += "'";
+    const m = parseMove(tok);
+    if (m) { e.preventDefault(); armAudio(); pushMove(m); }
+    return;
+  }
+  if (e.key === 'ArrowLeft') { yaw -= 0.14; needsDraw = true; }
+  if (e.key === 'ArrowRight') { yaw += 0.14; needsDraw = true; }
+  if (e.key === 'ArrowUp') { pitch = Math.max(-1.45, pitch - 0.12); needsDraw = true; }
+  if (e.key === 'ArrowDown') { pitch = Math.min(1.45, pitch + 0.12); needsDraw = true; }
+});
+
+/* ---------- 11. a very small click synth ---------- */
+let AC = null;
+function armAudio() {
+  if (AC || !S.sound) return;
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+  } catch (e) { AC = null; }
+}
+function click(gainScale) {
+  if (!AC || !S.sound) return;
+  if (AC.state === 'suspended') AC.resume();
+  const t = AC.currentTime;
+  const o = AC.createOscillator(), g = AC.createGain(), f = AC.createBiquadFilter();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(420 + Math.random() * 90, t);
+  o.frequency.exponentialRampToValueAtTime(130, t + 0.07);
+  f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 1.1;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.055 * (gainScale || 1), t + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  o.connect(f); f.connect(g); g.connect(AC.destination);
+  o.start(t); o.stop(t + 0.1);
+}
+
+/* ---------- 12. dom helpers ---------- */
+const byId = id => document.getElementById(id);
+let toastT = 0;
+function toast(msg) {
+  const t = byId('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1700);
+}
+function fmt(ms) {
+  if (ms == null) return '—';
+  const s = ms / 1000;
+  if (s < 60) return s.toFixed(2);
+  const m = Math.floor(s / 60);
+  return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0');
+}
+function download(blob, name) {
+  const u = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = u; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
+
+/* ---------- 13. share links ---------- */
+// one move -> 2 base36 chars: axis(2b) | turn(2b) | layer mask(5b)
+function encodeMoves(hist) {
+  let out = '';
+  for (const m of hist) {
+    const lim = N - 1;
+    let mask = 0;
+    for (const c of m.coords) {
+      const idx = (c + lim) / 2;
+      if (idx < 0 || idx > 4) { mask = 0; break; }
+      mask |= 1 << idx;
+    }
+    if (!mask) continue;
+    const kc = m.k === 1 ? 1 : m.k === -1 ? 2 : 3;
+    const v = (m.axis << 7) | (kc << 5) | mask;
+    out += v.toString(36).padStart(2, '0');
+  }
+  return out;
+}
+function decodeMoves(str, n) {
+  const out = [], lim = n - 1;
+  for (let i = 0; i + 1 < str.length; i += 2) {
+    const v = parseInt(str.slice(i, i + 2), 36);
+    if (!Number.isFinite(v)) continue;
+    const axis = (v >> 7) & 3, kc = (v >> 5) & 3, mask = v & 31;
+    if (axis > 2 || !kc) continue;
+    const coords = [];
+    for (let b = 0; b < n; b++) if (mask & (1 << b)) coords.push(2 * b - lim);
+    if (!coords.length) continue;
+    out.push({ axis, coords, k: kc === 1 ? 1 : kc === 2 ? -1 : 2, label: '?' });
+  }
+  return out;
+}
+function shareURL() {
+  const u = location.origin + location.pathname;
+  return u + '#n=' + N + '&s=' + encodeURIComponent(seedOf()) + '&m=' + encodeMoves(history);
+}
+function readHash() {
+  const h = location.hash.replace(/^#/, '');
+  if (!h) return null;
+  const q = {};
+  for (const kv of h.split('&')) { const i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); }
+  const n = parseInt(q.n, 10);
+  if (!(n >= 2 && n <= 5)) return null;
+  return { n, seed: q.s || '', m: q.m || '' };
+}
+
+/* ---------- 14. state glue ---------- */
+let solves = [];
+let wideMode = false;
+let baseLen = 0;              // history length at the moment of scrambling
+let curScramble = '';
+let timer = { state: 'idle', t0: 0, ms: 0, insp0: 0 };
+
+const seedOf = () => byId('seed').value.trim() || 'cubewright';
+
+function afterMove() {
+  const solved = isSolved();
+  const b = byId('badge');
+  b.classList.toggle('ok', solved);
+  b.textContent = solved ? 'SOLVED' : 'SCRAMBLED';
+  if (solved && timer.state === 'running' && S.auto && history.length > baseLen) stopTimer();
+  renderSteps();
+}
+
+function setSize(n) {
+  buildCube(n);
+  S.size = n; baseLen = 0; curScramble = '';
+  for (const b of byId('sizes').children) b.setAttribute('aria-pressed', String(+b.dataset.n === n));
+  byId('scr').textContent = '';
+  algIdx = 0; algMoves = [];
+  resetTimer(); afterMove(); renderStats(); needsDraw = true; saveLS();
+}
+
+function undo() {
+  flush();
+  if (!history.length) return;
+  const m = history.pop();
+  redoStack.push(m);
+  rotateLayer(m.axis, m.coords, -m.k);
+  afterMove(); needsDraw = true; click(0.6);
+}
+function redo() {
+  flush();
+  if (!redoStack.length) return;
+  const m = redoStack.pop();
+  rotateLayer(m.axis, m.coords, m.k);
+  history.push(m);
+  afterMove(); needsDraw = true; click(0.6);
+}
+function toSolved() {
+  buildCube(N); baseLen = 0; curScramble = '';
+  byId('scr').textContent = ''; resetTimer(); afterMove(); needsDraw = true;
+}
+function doScramble() {
+  buildCube(N);
+  curScramble = makeScramble(N, seedOf());
+  applyInstant(parseAlg(curScramble));
+  baseLen = history.length;
+  byId('scr').textContent = curScramble;
+  resetTimer();
+  toast(N + '×' + N + ' scramble · ' + seedOf());
+}
+
+/* ---------- 15. timer ---------- */
+function resetTimer() {
+  timer = { state: 'idle', t0: 0, ms: 0, insp0: 0 };
+  byId('bTimer').textContent = 'Start timer';
+  paintClock();
+}
+function timerTap() {
+  if (timer.state === 'idle') {
+    if (S.insp) { timer.state = 'inspect'; timer.insp0 = performance.now(); }
+    else startRun();
+  } else if (timer.state === 'inspect') startRun();
+  else if (timer.state === 'running') stopTimer();
+  else resetTimer();
+  byId('bTimer').textContent = timer.state === 'running' ? 'Stop' :
+    timer.state === 'inspect' ? 'Go' : timer.state === 'stopped' ? 'Reset' : 'Start timer';
+}
+function startRun() {
+  timer.state = 'running'; timer.t0 = performance.now(); baseLen = history.length;
+}
+function stopTimer() {
+  if (timer.state !== 'running') return;
+  timer.ms = performance.now() - timer.t0;
+  timer.state = 'stopped';
+  byId('bTimer').textContent = 'Reset';
+  const rec = {
+    ms: Math.round(timer.ms), n: N, moves: history.length - baseLen,
+    seed: seedOf(), solved: isSolved(), at: Date.now()
+  };
+  solves.push(rec); if (solves.length > 60) solves.shift();
+  saveLS(); renderStats();
+  toast((rec.solved ? 'Solved in ' : 'Stopped at ') + fmt(rec.ms) + 's · ' + rec.moves + ' moves');
+}
+function paintClock() {
+  const el = byId('clock');
+  let main, sub, cls = '';
+  if (timer.state === 'inspect') {
+    const left = 15 - (performance.now() - timer.insp0) / 1000;
+    main = Math.max(0, left).toFixed(1); sub = 'INSPECTION'; cls = 'insp';
+    if (left <= 0) startRun();
+  } else if (timer.state === 'running') {
+    main = fmt(performance.now() - timer.t0); sub = (history.length - baseLen) + ' MOVES'; cls = 'live';
+  } else if (timer.state === 'stopped') {
+    main = fmt(timer.ms); sub = 'STOPPED · TAP TO RESET';
+  } else {
+    main = '0.00'; sub = 'READY · TAP TIMER';
+  }
+  el.className = 'hud ' + cls;
+  el.innerHTML = '';
+  el.appendChild(document.createTextNode(main));
+  const s = document.createElement('small'); s.textContent = sub; el.appendChild(s);
+}
+function avgOf(list, k) {
+  if (list.length < k) return null;
+  const w = list.slice(-k).map(r => r.ms).sort((a, b) => a - b);
+  const trim = k >= 5 ? 1 : 0;
+  const mid = w.slice(trim, w.length - trim);
+  return mid.reduce((a, b) => a + b, 0) / mid.length;
+}
+function renderStats() {
+  const mine = solves.filter(r => r.n === N && r.solved);
+  const best = mine.length ? Math.min(...mine.map(r => r.ms)) : null;
+  byId('stats').innerHTML = '';
+  const add = (k, v) => {
+    const d = document.createElement('div');
+    d.textContent = k + ' ';
+    const b = document.createElement('b'); b.textContent = v;
+    d.appendChild(b); byId('stats').appendChild(d);
+  };
+  add('solves', String(mine.length));
+  add('best', best == null ? '—' : fmt(best));
+  add('ao5', fmt(avgOf(mine, 5)));
+  add('ao12', fmt(avgOf(mine, 12)));
+  // session table
+  const wrap = byId('histWrap');
+  wrap.innerHTML = '';
+  if (!solves.length) {
+    const p = document.createElement('div'); p.className = 'hint';
+    p.textContent = 'No solves yet. Scramble, then start the timer.';
+    wrap.appendChild(p); return;
+  }
+  const t = document.createElement('table'); t.className = 'hist';
+  const hr = document.createElement('tr');
+  for (const h of ['#', 'TIME', 'SIZE', 'MOVES', 'SEED']) {
+    const th = document.createElement('th'); th.textContent = h; hr.appendChild(th);
+  }
+  t.appendChild(hr);
+  solves.slice().reverse().slice(0, 14).forEach((r, i) => {
+    const tr = document.createElement('tr');
+    const cells = [String(solves.length - i), fmt(r.ms) + (r.solved ? '' : ' ·'), r.n + '×' + r.n, String(r.moves), r.seed];
+    cells.forEach((c, j) => {
+      const td = document.createElement('td');
+      if (j === 1) { const b = document.createElement('b'); b.textContent = c; td.appendChild(b); }
+      else td.textContent = c;
+      tr.appendChild(td);
+    });
+    t.appendChild(tr);
+  });
+  wrap.appendChild(t);
+}
+
+/* ---------- 16. algorithm player ---------- */
+const LIB = [
+  { n: 'Superflip', a: "U R2 F B R B2 R U2 L B2 R U' D' R2 F R' L B2 U2 F2", pat: 1, min: 3 },
+  { n: 'Checkerboard', a: 'M2 E2 S2', pat: 1, min: 3 },
+  { n: 'Cube in Cube', a: "F L F U' R U F2 L2 U' L' B D' B' L2 U", pat: 1, min: 3 },
+  { n: 'Six Spots', a: "U D' R L' F B' U D'", pat: 1, min: 3 },
+  { n: 'Four Spots', a: "F2 B2 U D' R2 L2 U D'", pat: 1, min: 3 },
+  { n: 'Tetris', a: "L R F B U' D' L' R'", pat: 1, min: 3 },
+  { n: 'Anaconda', a: "L U B' U' R L' B R' F B' D R D' F'", pat: 1, min: 3 },
+  { n: 'Python', a: "F2 R' B' U R' L F' L F' B D' R B L2", pat: 1, min: 3 },
+  { n: 'Sexy move', a: "R U R' U'", min: 2 },
+  { n: 'Sledgehammer', a: "R' F R F'", min: 2 },
+  { n: 'Sune', a: "R U R' U R U2 R'", min: 2 },
+  { n: 'Antisune', a: "R U2 R' U' R U' R'", min: 2 },
+  { n: 'T perm', a: "R U R' U' R' F R2 U' R' U' R U R' F'", min: 3 },
+  { n: 'Y perm', a: "F R U' R' U' R U R' F' R U R' U' R' F R F'", min: 3 },
+  { n: 'Ua perm', a: "R2 U' R' U' R U R U R U' R", min: 3 },
+  { n: 'Jb perm', a: "R U R' F' R U R' U' R' F R2 U' R' U'", min: 3 }
+];
+let algMoves = [], algIdx = 0, playing = false, playT = 0, fromSolved = false;
+
+function loadAlg(str, pat) {
+  byId('algIn').value = str;
+  algMoves = parseAlg(str); algIdx = 0; fromSolved = !!pat;
+  const bad = algMoves.filter(m => m.bad).map(m => m.bad);
+  byId('algMsg').textContent = bad.length
+    ? 'Not valid on a ' + N + '×' + N + ': ' + bad.join(' ')
+    : algMoves.length + ' moves · ' + (pat ? 'pattern, plays from solved' : 'plays from where you are');
+  if (pat) toSolved();
+  renderSteps();
+}
+function renderSteps() {
+  const el = byId('steps');
+  if (!el) return;
+  el.innerHTML = '';
+  algMoves.slice(0, 44).forEach((m, i) => {
+    const s = document.createElement('span');
+    s.textContent = m.bad || m.label;
+    if (m.bad) s.style.color = 'var(--bad)';
+    else if (i === algIdx) s.className = 'now';
+    else if (i < algIdx) s.className = 'done';
+    el.appendChild(s);
+  });
+  if (algMoves.length > 44) {
+    const s = document.createElement('span'); s.textContent = '+' + (algMoves.length - 44); el.appendChild(s);
+  }
+}
+function algStep(dir) {
+  if (dir > 0) {
+    if (algIdx >= algMoves.length) {
+      if (byId('cLoop').checked) { if (fromSolved) toSolved(); algIdx = 0; } else { playing = false; return; }
+    }
+    const m = algMoves[algIdx];
+    if (!m) { playing = false; return; }
+    algIdx++;
+    if (m.bad) { renderSteps(); return; }
+    pushMove(m, { onDone: renderSteps });
+  } else {
+    if (algIdx <= 0) return;
+    algIdx--;
+    const m = algMoves[algIdx];
+    if (m.bad) { renderSteps(); return; }
+    pushMove(invertMove(m), { record: false, onDone: () => { if (history.length) history.pop(); renderSteps(); } });
+  }
+}
+
+/* ---------- 17. panels & wiring ---------- */
+function buildSizes() {
+  const w = byId('sizes'); w.innerHTML = '';
+  for (const n of [2, 3, 4, 5]) {
+    const b = document.createElement('button');
+    b.textContent = n + '×' + n; b.dataset.n = n;
+    b.setAttribute('aria-pressed', String(n === N));
+    b.onclick = () => { setSize(n); loadAlg(byId('algIn').value, false); };
+    w.appendChild(b);
+  }
+}
+function buildPad() {
+  const pad = byId('pad'); pad.innerHTML = '';
+  const mk = (txt, cls, fn) => {
+    const b = document.createElement('button');
+    b.textContent = txt; if (cls) b.className = cls; b.onclick = fn; pad.appendChild(b); return b;
+  };
+  const sep = () => { const d = document.createElement('div'); d.className = 'sep'; pad.appendChild(d); };
+  const wb = mk('w', 'tog', () => {
+    wideMode = !wideMode; wb.setAttribute('aria-pressed', String(wideMode));
+    toast(wideMode ? 'wide turns: two layers' : 'wide turns off');
+  });
+  wb.setAttribute('aria-pressed', 'false');
+  wb.title = 'turn two layers at once';
+  sep();
+  const go = tok => () => {
+    armAudio();
+    let t = tok;
+    if (wideMode && /^[UDLRFB]$/.test(tok[0]) && N >= 3) t = tok[0] + 'w' + tok.slice(1);
+    const m = parseMove(t);
+    if (m) pushMove(m); else toast(t + ' needs a bigger cube');
+  };
+  for (const f of ['U', 'R', 'F', 'D', 'L', 'B']) { mk(f, '', go(f)); mk(f + "'", 'alt', go(f + "'")); }
+  sep();
+  for (const f of ['M', 'E', 'S']) { mk(f, '', go(f)); mk(f + "'", 'alt', go(f + "'")); }
+  sep();
+  for (const f of ['x', 'y', 'z']) mk(f, 'alt', go(f));
+  sep();
+  mk('↶', '', undo); mk('↷', '', redo);
+}
+function buildLib() {
+  const w = byId('algLib'); w.innerHTML = '';
+  for (const e of LIB) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    const t = document.createElement('b'); t.textContent = e.n; b.appendChild(t);
+    const i = document.createElement('i'); i.textContent = e.a; b.appendChild(i);
+    b.onclick = () => {
+      if (N < e.min) { toast(e.n + ' needs at least ' + e.min + '×' + e.min); return; }
+      loadAlg(e.a, e.pat); toast(e.n + ' loaded');
+    };
+    w.appendChild(b);
+  }
+}
+function buildSchemes() {
+  const sel = byId('scheme'); sel.innerHTML = '';
+  for (const k in SCHEMES) {
+    const o = document.createElement('option'); o.value = k; o.textContent = SCHEMES[k].name; sel.appendChild(o);
+  }
+  sel.value = scheme;
+  paintSwatch();
+}
+function paintSwatch() {
+  const w = byId('swatch'); w.innerHTML = '';
+  for (const c of cols()) { const i = document.createElement('i'); i.style.background = c; w.appendChild(i); }
+}
+
+byId('tabs').onclick = e => {
+  const b = e.target.closest('button[data-p]'); if (!b) return;
+  for (const x of byId('tabs').children) x.setAttribute('aria-pressed', String(x === b));
+  for (const p of ['play', 'algs', 'look']) byId('pane-' + p).classList.toggle('on', p === b.dataset.p);
+};
+byId('bScramble').onclick = doScramble;
+byId('bSolved').onclick = () => { toSolved(); toast('back to solved'); };
+byId('bTimer').onclick = () => { armAudio(); timerTap(); };
+byId('bDice').onclick = () => { byId('seed').value = randomSeed(); doScramble(); };
+byId('bShare').onclick = async () => {
+  const u = shareURL();
+  try { await navigator.clipboard.writeText(u); toast('share link copied'); }
+  catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = u; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e2) { }
+    ta.remove();
+    toast(ok ? 'share link copied' : 'copy failed — link is in the address bar');
+    if (!ok) location.hash = u.split('#')[1] || '';
+  }
+};
+byId('cInsp').onchange = e => { S.insp = e.target.checked; resetTimer(); saveLS(); };
+byId('cAuto').onchange = e => { S.auto = e.target.checked; saveLS(); };
+byId('bCsv').onclick = () => {
+  if (!solves.length) { toast('no solves to export yet'); return; }
+  const rows = [['index', 'iso_time', 'size', 'seconds', 'moves', 'seed', 'reached_solved']];
+  solves.forEach((r, i) => rows.push([
+    String(i + 1), new Date(r.at).toISOString(), r.n + 'x' + r.n,
+    (r.ms / 1000).toFixed(2), String(r.moves), '"' + String(r.seed).replace(/"/g, '""') + '"',
+    r.solved ? 'yes' : 'no'
+  ]));
+  const csv = rows.map(r => r.join(',')).join('\r\n') + '\r\n';
+  download(new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+    'cubewright-session-' + new Date().toISOString().slice(0, 10) + '.csv');
+  toast('CSV exported · ' + solves.length + ' solves');
+};
+byId('bClear').onclick = () => { solves = []; saveLS(); renderStats(); toast('session cleared'); };
+
+byId('algIn').oninput = () => loadAlg(byId('algIn').value, false);
+byId('bNext').onclick = () => { playing = false; algStep(1); };
+byId('bPrev').onclick = () => { playing = false; algStep(-1); };
+byId('bAlgReset').onclick = () => { toSolved(); algIdx = 0; renderSteps(); };
+byId('bPlay').onclick = () => {
+  if (!algMoves.length) { toast('type an algorithm first'); return; }
+  armAudio();
+  playing = !playing;
+  byId('bPlay').textContent = playing ? '❚❚ Pause' : '▶ Play';
+  if (playing && algIdx >= algMoves.length) { if (fromSolved) toSolved(); algIdx = 0; renderSteps(); }
+  playT = 0;
+};
+
+byId('scheme').onchange = e => { scheme = S.scheme = e.target.value; paintSwatch(); needsDraw = true; saveLS(); };
+const bindRange = (id, key) => {
+  byId(id).oninput = e => { S[key] = +e.target.value; needsDraw = true; saveLS(); };
+};
+bindRange('rGap', 'gap'); bindRange('rLens', 'lens');
+bindRange('rSpeed', 'speed'); bindRange('rLight', 'light');
+byId('cSound').onchange = e => { S.sound = e.target.checked; if (S.sound) armAudio(); saveLS(); };
+byId('cSpin').onchange = e => { S.spin = e.target.checked; needsDraw = true; saveLS(); };
+byId('bView').onclick = () => { yaw = Math.PI - 0.72; pitch = -0.52; S.lens = 42; byId('rLens').value = 42; needsDraw = true; saveLS(); };
+byId('bPng').onclick = () => {
+  const ow = W, oh = H, odpr = DPR;
+  const side = 1600;
+  DPR = 1; W = side; H = side;
+  cv.width = side; cv.height = side;
+  draw();
+  cv.toBlob(b => {
+    if (!b || !b.size) { toast('PNG export failed'); }
+    else { download(b, 'cubewright-' + N + 'x' + N + '-' + Date.now() + '.png'); toast('PNG exported · ' + side + 'px'); }
+    W = ow; H = oh; DPR = odpr;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    needsDraw = true;
+  }, 'image/png');
+};
+
+/* ---------- 18. boot ---------- */
+function applySettingsToUI() {
+  byId('rGap').value = S.gap; byId('rLens').value = S.lens;
+  byId('rSpeed').value = S.speed; byId('rLight').value = S.light;
+  byId('cSound').checked = S.sound; byId('cSpin').checked = S.spin;
+  byId('cInsp').checked = S.insp; byId('cAuto').checked = S.auto;
+}
+function boot() {
+  loadLS();
+  scheme = SCHEMES[S.scheme] ? S.scheme : 'classic';
+  applySettingsToUI();
+  buildSizes(); buildPad(); buildLib(); buildSchemes();
+  byId('seed').value = randomSeed();
+
+  const h = readHash();
+  if (h) {
+    buildCube(h.n); S.size = h.n;
+    if (h.seed) byId('seed').value = h.seed;
+    const mv2 = decodeMoves(h.m, h.n);
+    for (const m of mv2) { rotateLayer(m.axis, m.coords, m.k); history.push(m); }
+    baseLen = history.length;
+    byId('scr').textContent = mv2.length ? 'shared state · ' + mv2.length + ' moves applied' : '';
+    for (const b of byId('sizes').children) b.setAttribute('aria-pressed', String(+b.dataset.n === h.n));
+    toast('loaded a shared cube');
+  } else {
+    buildCube(S.size >= 2 && S.size <= 5 ? S.size : 3);
+    for (const b of byId('sizes').children) b.setAttribute('aria-pressed', String(+b.dataset.n === N));
+    curScramble = makeScramble(N, seedOf());
+    applyInstant(parseAlg(curScramble));
+    baseLen = history.length;
+    byId('scr').textContent = curScramble;
+  }
+  loadAlg("R U R' U'", false);
+  resize(); afterMove(); renderStats(); paintClock();
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', resize);
+if (window.ResizeObserver) new ResizeObserver(resize).observe(byId('stage'));
+
+/* clock + algorithm playback, driven from the same loop as the render */
+function tickUI(dt) {
+  if (timer.state === 'inspect' || timer.state === 'running') paintClock();
+  if (playing && !anim) {
+    playT += dt;
+    if (playT > Math.max(90, S.speed * 0.5)) { playT = 0; algStep(1); }
+    if (!playing) byId('bPlay').textContent = '▶ Play';
+  }
+  pump();
+}
+boot();
+</script>
+</body>
+</html>
