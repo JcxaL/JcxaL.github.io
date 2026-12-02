@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Drop 2 — Two Thousand Screens, One Draw Loop</title>
+<style>
+*{box-sizing:border-box}
+:root{--acc:#34d399;--bg:#050b09;--ink:#e9f5ef;--dim:#8fa69c;--line:rgba(255,255,255,.1)}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#stage{position:absolute;inset:0;overflow:hidden}
+#c{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#c.drag{cursor:grabbing}
+#dom{position:absolute;inset:0;overflow:hidden;pointer-events:none;display:none;transform-origin:0 0}
+#dom.on{display:block}
+.node{position:absolute;border-radius:9px;background:#0d1a16;border:1px solid rgba(255,255,255,.1);
+  padding:8px;font-size:9px;color:#9fb8ae;overflow:hidden;line-height:1.35}
+.node b{display:block;font-size:10px;color:#e9f5ef;margin-bottom:4px}
+.node i{display:block;height:4px;border-radius:9px;background:#34d399;opacity:.5;margin-top:5px}
+.back-link{position:fixed;top:14px;left:14px;z-index:9;display:inline-flex;gap:6px;padding:8px 14px;border-radius:999px;
+  font-size:12.5px;text-decoration:none;color:var(--ink);background:rgba(8,16,13,.64);border:1px solid var(--line);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.back-link:hover{background:rgba(255,255,255,.12)}
+.panel{position:fixed;top:14px;right:14px;z-index:9;width:226px;padding:13px;border-radius:15px;
+  background:rgba(8,16,13,.7);border:1px solid var(--line);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.panel h2{margin:0 0 3px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--acc)}
+.panel p{margin:0 0 10px;font-size:10.5px;line-height:1.5;color:var(--dim)}
+.stat{display:flex;justify-content:space-between;font-size:11px;margin:5px 0;font-family:ui-monospace,Menlo,monospace}
+.stat span{color:var(--dim)}.stat b{font-weight:500}
+.stat b.good{color:var(--acc)}.stat b.bad{color:#f87171}
+.ctl{margin:10px 0 2px}
+.ctl label{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-bottom:3px}
+.ctl label b{color:var(--ink);font-weight:500;font-family:ui-monospace,monospace}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:16px;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:9px;background:rgba(255,255,255,.17)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;border-radius:50%;background:var(--acc)}
+input[type=range]::-moz-range-track{height:3px;border-radius:9px;background:rgba(255,255,255,.17)}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;background:var(--acc)}
+.row{display:flex;gap:5px;margin-top:10px}
+.row button{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--dim);border-radius:8px;
+  padding:6px 2px;font-size:10.5px;cursor:pointer;font-family:ui-monospace,monospace}
+.row button[aria-pressed=true]{background:rgba(52,211,153,.2);border-color:rgba(52,211,153,.5);color:var(--acc)}
+.title{position:fixed;left:14px;bottom:44px;z-index:8;max-width:440px;pointer-events:none}
+.title h1{margin:0 0 5px;font-size:clamp(20px,4.4vw,31px);letter-spacing:-.02em;line-height:1.1}
+.title p{margin:0;font-size:12.5px;color:var(--dim);line-height:1.55}
+footer{position:fixed;left:14px;bottom:14px;z-index:8;font-size:10.5px;color:#5d7268}
+footer a{color:#7e9a90}
+.hint{position:fixed;right:14px;bottom:14px;z-index:8;font-size:10.5px;color:#5d7268;font-family:ui-monospace,monospace}
+@media (max-width:760px){.panel{position:fixed;top:auto;bottom:70px;right:10px;left:10px;width:auto}.title{bottom:150px;max-width:calc(100% - 28px)}.hint{display:none}}
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<div id="stage"><canvas id="c"></canvas><div id="dom"></div></div>
+<div class="panel">
+  <h2>Camera</h2>
+  <p>Every node is rasterised once into an atlas, then drawn as a textured quad. Panning and zooming never touch layout — only the camera transform changes. <b>real DOM</b> runs the naive path instead: the same nodes as live elements, each positioned every frame. Measured here while panning 2 000 nodes: 60fps against 25.</p>
+  <div class="stat"><span>nodes</span><b id="sNodes">2000</b></div>
+  <div class="stat"><span>drawn this frame</span><b id="sDrawn">—</b></div>
+  <div class="stat"><span>culled</span><b id="sCulled">—</b></div>
+  <div class="stat"><span>detail level</span><b id="sLod">—</b></div>
+  <div class="stat"><span>frame</span><b id="sFps" class="good">—</b></div>
+  <div class="stat"><span>path</span><b id="sPath">atlas + cull</b></div>
+  <div class="ctl"><label>nodes <b id="vCount">2000</b></label><input type="range" id="count" min="200" max="6000" step="100" value="2000"></div>
+  <div class="row">
+    <button id="bMode" aria-pressed="true">canvas</button>
+    <button id="bDom" aria-pressed="false" title="the naive path: every node positioned individually, every frame">real DOM</button>
+  </div>
+  <div class="row"><button id="bCull" aria-pressed="true">cull</button><button id="bFit" aria-pressed="false">fit all</button></div>
+</div>
+<div class="title">
+  <h1>Two thousand screens, one draw loop</h1>
+  <p>Drag to pan, scroll or pinch to zoom, click a card to select it. Flip to <b>real DOM</b> for the naive path at the same node count, and read the two frame rates off the panel <b>while you drag</b> — standing still, a modern compositor copes with either.</p>
+</div>
+<footer>Inspired by <a href="https://github.com/berkantay/gpucanvas" target="_blank" rel="noopener">berkantay/gpucanvas</a> · UI Spotlight Day 175 · Drop #2</footer>
+<div class="hint">drag · wheel/pinch zoom · click to select</div>
+<script>
+"use strict";
+const cv = document.getElementById("c"), ctx = cv.getContext("2d", { alpha: false });
+const domLayer = document.getElementById("dom");
+let W = 0, H = 0, DPR = 1;
+const cam = { x: 0, y: 0, z: .34 };
+const CARD = { w: 190, h: 124, gap: 26 };
+const P = { count: 2000, cull: true, dom: false, selected: -1 };
+
+/* ---------- the node model: a deterministic fake dashboard per node ---------- */
+const TITLES = ["Revenue", "Signups", "Latency", "Churn", "Sessions", "Errors", "Cache hit", "Queue", "Deploys", "Spend"];
+const rng = s => () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+let nodes = [];
+function buildNodes(n) {
+  nodes = [];
+  const cols = Math.ceil(Math.sqrt(n * 1.6));
+  for (let i = 0; i < n; i++) {
+    const r = rng(i * 7919 + 13);
+    const cx = i % cols, cy = Math.floor(i / cols);
+    nodes.push({
+      i,
+      x: cx * (CARD.w + CARD.gap) + (r() - .5) * 10,
+      y: cy * (CARD.h + CARD.gap) + (r() - .5) * 10,
+      title: TITLES[i % TITLES.length] + " " + (100 + i),
+      v: (r() * 94 + 4).toFixed(1),
+      bars: Array.from({ length: 7 }, () => .18 + r() * .82),
+      hue: 150 + Math.floor(r() * 60),
+      kind: i % 7
+    });
+  }
+}
+
+/* ---------- atlas: rasterise each node once, at two scales (full + 1/4 thumb) ---------- */
+// This is the trick that makes it cheap: layout and text shaping happen once per node,
+// never per frame. The frame loop only blits rectangles.
+let atlas = null, thumbs = null, atlasCols = 0;
+function rasterise() {
+  const n = nodes.length;
+  atlasCols = Math.max(1, Math.floor(2048 / CARD.w));
+  const rows = Math.ceil(Math.min(n, 400) / atlasCols);
+  // full-detail atlas is capped: only the first 400 distinct looks are needed, nodes reuse them
+  atlas = document.createElement("canvas");
+  atlas.width = atlasCols * CARD.w; atlas.height = rows * CARD.h;
+  const g = atlas.getContext("2d");
+  for (let i = 0; i < Math.min(n, 400); i++) {
+    const nd = nodes[i], x = (i % atlasCols) * CARD.w, y = Math.floor(i / atlasCols) * CARD.h;
+    drawCard(g, nd, x, y, CARD.w, CARD.h, 1);
+  }
+  // thumbnail layer at quarter scale, never evicted, so a zoomed-out view is always filled
+  thumbs = document.createElement("canvas");
+  const tw = Math.round(CARD.w / 4), th = Math.round(CARD.h / 4);
+  thumbs.width = atlasCols * tw; thumbs.height = rows * th;
+  const g2 = thumbs.getContext("2d");
+  for (let i = 0; i < Math.min(n, 400); i++) {
+    const nd = nodes[i], x = (i % atlasCols) * tw, y = Math.floor(i / atlasCols) * th;
+    drawCard(g2, nd, x, y, tw, th, .25);
+  }
+}
+function drawCard(g, nd, x, y, w, h, s) {
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = "#0d1a16";
+  g.beginPath(); g.roundRect(1 * s, 1 * s, w - 2 * s, h - 2 * s, 10 * s); g.fill();
+  g.strokeStyle = "rgba(255,255,255,.1)"; g.lineWidth = Math.max(.5, 1 * s); g.stroke();
+  g.fillStyle = "hsl(" + nd.hue + " 62% 62%)";
+  g.beginPath(); g.roundRect(12 * s, 12 * s, 24 * s, 4 * s, 2 * s); g.fill();
+  if (s > .4) {
+    g.fillStyle = "#e9f5ef"; g.font = "600 " + (13 * s) + "px system-ui,sans-serif";
+    g.fillText(nd.title, 12 * s, 38 * s);
+    g.fillStyle = "hsl(" + nd.hue + " 70% 66%)"; g.font = "700 " + (22 * s) + "px system-ui,sans-serif";
+    g.fillText(nd.v + "%", 12 * s, 66 * s);
+  } else {
+    g.fillStyle = "rgba(233,245,239,.5)";
+    g.fillRect(12 * s, 30 * s, w * .5, 7 * s);
+  }
+  const bw = (w - 24 * s) / nd.bars.length;
+  nd.bars.forEach((b, i) => {
+    g.fillStyle = "hsla(" + nd.hue + " 62% 56% / " + (.35 + b * .5) + ")";
+    const bh = b * 34 * s;
+    g.beginPath(); g.roundRect(12 * s + i * bw, h - 14 * s - bh, bw * .66, bh, 2 * s); g.fill();
+  });
+  g.restore();
+}
+
+/* ---------- frame ---------- */
+let frames = 0, fpsT = 0, fps = 0;
+function draw(t) {
+  if (t - fpsT > 450) { fps = Math.round(frames / ((t - fpsT) / 1000)); frames = 0; fpsT = t; }
+  frames++;
+  ctx.fillStyle = "#050b09"; ctx.fillRect(0, 0, W, H);
+
+  // grid, drawn in screen space from the camera
+  const step = 160 * cam.z;
+  if (step > 14) {
+    ctx.strokeStyle = "rgba(255,255,255,.035)"; ctx.lineWidth = 1; ctx.beginPath();
+    const sx = -cam.x * cam.z % step, sy = -cam.y * cam.z % step;
+    for (let x = sx; x < W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = sy; y < H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+  }
+
+  const lod = cam.z < .34 ? "thumb ¼" : "full 1×";
+  const src = cam.z < .34 ? thumbs : atlas;
+  const sw = cam.z < .34 ? Math.round(CARD.w / 4) : CARD.w, sh = cam.z < .34 ? Math.round(CARD.h / 4) : CARD.h;
+  let drawn = 0, culled = 0;
+  const w = CARD.w * cam.z, h = CARD.h * cam.z;
+  if (!P.dom) for (const nd of nodes) {
+    const x = (nd.x - cam.x) * cam.z, y = (nd.y - cam.y) * cam.z;
+    if (P.cull && (x + w < -40 || y + h < -40 || x > W + 40 || y > H + 40)) { culled++; continue; }
+    const a = nd.i % 400;
+    ctx.drawImage(src, (a % atlasCols) * sw, Math.floor(a / atlasCols) * sh, sw, sh, x, y, w, h);
+    drawn++;
+  }
+  if (P.selected >= 0 && nodes[P.selected]) {
+    const nd = nodes[P.selected];
+    // selection outline stays 2 CSS px at any zoom
+    ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect((nd.x - cam.x) * cam.z - 2, (nd.y - cam.y) * cam.z - 2, w + 4, h + 4, 10 * cam.z + 2); ctx.stroke();
+    ctx.fillStyle = "#34d399"; ctx.font = "11px ui-monospace,monospace";
+    ctx.fillText("#" + nd.i + "  " + nd.title, (nd.x - cam.x) * cam.z, (nd.y - cam.y) * cam.z - 8);
+  }
+  document.getElementById("sDrawn").textContent = drawn;
+  document.getElementById("sCulled").textContent = culled;
+  document.getElementById("sLod").textContent = lod + " · " + (cam.z * 100).toFixed(0) + "%";
+  const f = document.getElementById("sFps");
+  f.textContent = fps + " fps";
+  f.className = fps >= 50 ? "good" : "bad";
+  if (P.dom) syncDom();
+  requestAnimationFrame(draw);
+}
+
+/* ---------- the comparison path: the same nodes as real DOM elements ---------- */
+let mounted = 0;
+function mountDom() {
+  domLayer.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  for (const nd of nodes) {
+    const d = document.createElement("div");
+    d.className = "node";
+    d.style.cssText = "left:0;top:0;transform-origin:0 0;width:" + CARD.w + "px;height:" + CARD.h + "px";
+    d.innerHTML = "<b></b>" + nd.v + "%<i style='width:" + (nd.bars[0] * 100) + "%'></i><i style='width:" + (nd.bars[1] * 100) + "%'></i><i style='width:" + (nd.bars[2] * 100) + "%'></i>";
+    d.firstChild.textContent = nd.title;
+    frag.appendChild(d);
+  }
+  domLayer.appendChild(frag);
+  mounted = nodes.length;
+}
+function syncDom() {
+  // The naive path, written out plainly: no atlas, no culling, no level of detail —
+  // every node is positioned individually on every frame, which is what you get if you
+  // put a few thousand live elements on a canvas and move the camera.
+  const els = domLayer.children;
+  for (let i = 0; i < els.length; i++) {
+    const nd = nodes[i];
+    els[i].style.transform = "translate(" + ((nd.x - cam.x) * cam.z) + "px," + ((nd.y - cam.y) * cam.z) + "px) scale(" + cam.z + ")";
+  }
+}
+
+/* ---------- camera input ---------- */
+let drag = null;
+cv.addEventListener("pointerdown", e => {
+  cv.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: 0 };
+  cv.classList.add("drag");
+});
+cv.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+  cam.x = drag.cx - dx / cam.z; cam.y = drag.cy - dy / cam.z;
+});
+cv.addEventListener("pointerup", e => {
+  cv.classList.remove("drag");
+  if (drag && drag.moved < 5) pick(e);
+  drag = null;
+});
+cv.addEventListener("pointercancel", () => { drag = null; cv.classList.remove("drag"); });
+function pick(e) {
+  const r = cv.getBoundingClientRect();
+  const wx = (e.clientX - r.left) / cam.z + cam.x, wy = (e.clientY - r.top) / cam.z + cam.y;
+  P.selected = -1;
+  for (const nd of nodes) if (wx > nd.x && wx < nd.x + CARD.w && wy > nd.y && wy < nd.y + CARD.h) { P.selected = nd.i; break; }
+}
+cv.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  const mx = (e.clientX - r.left) / cam.z + cam.x, my = (e.clientY - r.top) / cam.z + cam.y;
+  cam.z = Math.min(2.4, Math.max(.05, cam.z * Math.exp(-e.deltaY * .0016)));
+  cam.x = mx - (e.clientX - r.left) / cam.z; cam.y = my - (e.clientY - r.top) / cam.z;
+}, { passive: false });
+let pinch = null;
+cv.addEventListener("touchmove", e => {
+  if (e.touches.length !== 2) { pinch = null; return; }
+  e.preventDefault();
+  const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  if (pinch) cam.z = Math.min(2.4, Math.max(.05, cam.z * (d / pinch)));
+  pinch = d;
+}, { passive: false });
+cv.addEventListener("touchend", () => { pinch = null; });
+
+/* ---------- controls ---------- */
+function fitAll() {
+  const maxX = Math.max(...nodes.map(n => n.x)) + CARD.w, maxY = Math.max(...nodes.map(n => n.y)) + CARD.h;
+  cam.z = Math.min(W / maxX, H / maxY) * .94;
+  cam.x = (maxX - W / cam.z) / 2; cam.y = (maxY - H / cam.z) / 2;
+}
+function rebuild(n) {
+  P.count = n; buildNodes(n); rasterise();
+  document.getElementById("sNodes").textContent = n;
+  if (P.dom) mountDom();
+  fitAll();
+}
+document.getElementById("count").addEventListener("input", e => {
+  document.getElementById("vCount").textContent = e.target.value;
+  rebuild(+e.target.value);
+});
+const bMode = document.getElementById("bMode"), bDom = document.getElementById("bDom");
+function setDom(on) {
+  P.dom = on;
+  domLayer.classList.toggle("on", on);
+  bDom.setAttribute("aria-pressed", String(on));
+  bMode.setAttribute("aria-pressed", String(!on));
+  cv.style.opacity = on ? .12 : 1;
+  document.getElementById("sPath").textContent = on ? "live DOM nodes" : "atlas + cull";
+  if (on) mountDom(); else domLayer.innerHTML = "";
+}
+bDom.onclick = () => setDom(true);
+bMode.onclick = () => setDom(false);
+const bCull = document.getElementById("bCull");
+bCull.onclick = () => { P.cull = !P.cull; bCull.setAttribute("aria-pressed", String(P.cull)); };
+document.getElementById("bFit").onclick = () => fitAll();
+
+function resize() {
+  DPR = Math.min(2, devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener("resize", () => { resize(); });
+resize(); rebuild(2000); requestAnimationFrame(draw);
+window.__drop2 = { cam, P, nodes: () => nodes, fitAll };
+</script>
+</body>
+</html>

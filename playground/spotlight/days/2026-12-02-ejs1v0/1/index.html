@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Drop 1 — Stacked Slices, Solved Walk</title>
+<style>
+*{box-sizing:border-box}
+:root{--acc:#38bdf8;--bg:#060910;--ink:#e8edf7;--dim:#93a0b8;--line:rgba(255,255,255,.1)}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#c{display:block;width:100%;height:100%;touch-action:none}
+.back-link{position:fixed;top:14px;left:14px;z-index:9;display:inline-flex;align-items:center;gap:6px;
+  padding:8px 14px;border-radius:999px;font-size:12.5px;text-decoration:none;color:var(--ink);
+  background:rgba(12,16,24,.62);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.back-link:hover{background:rgba(255,255,255,.12)}
+.panel{position:fixed;top:14px;right:14px;z-index:9;width:214px;padding:13px;border-radius:15px;
+  background:rgba(12,16,24,.66);border:1px solid var(--line);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.panel h2{margin:0 0 3px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--acc)}
+.panel p{margin:0 0 11px;font-size:10.5px;line-height:1.5;color:var(--dim)}
+.ctl{margin:9px 0}
+.ctl label{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-bottom:3px}
+.ctl label b{color:var(--ink);font-weight:500;font-family:ui-monospace,Menlo,monospace}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:16px;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:9px;background:rgba(255,255,255,.17)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;border-radius:50%;background:var(--acc)}
+input[type=range]::-moz-range-track{height:3px;border-radius:9px;background:rgba(255,255,255,.17)}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;background:var(--acc)}
+.row{display:flex;gap:5px;margin-top:9px}
+.row button{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--dim);
+  border-radius:8px;padding:5px 2px;font-size:10.5px;cursor:pointer;font-family:ui-monospace,monospace}
+.row button[aria-pressed=true]{background:rgba(56,189,248,.18);border-color:rgba(56,189,248,.45);color:var(--acc)}
+.title{position:fixed;left:14px;bottom:44px;z-index:8;max-width:430px;pointer-events:none}
+.title h1{margin:0 0 5px;font-size:clamp(20px,4.4vw,31px);letter-spacing:-.02em;line-height:1.1}
+.title p{margin:0;font-size:12.5px;color:var(--dim);line-height:1.55}
+footer{position:fixed;left:14px;bottom:14px;z-index:8;font-size:10.5px;color:#5d6880}
+footer a{color:#7b879e}
+@media (max-width:760px){.panel{display:none}.title{bottom:40px;max-width:calc(100% - 28px)}}
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<canvas id="c"></canvas>
+<div class="panel">
+  <h2>Rig</h2>
+  <p>No mesh, no depth buffer: every part is a stack of flat slices, drawn lowest first. The gait is driven by distance covered, not by time.</p>
+  <div class="ctl"><label>stride <b id="vStride">46</b></label><input type="range" id="stride" min="22" max="78" value="46"></div>
+  <div class="ctl"><label>duty <b id="vDuty">0.62</b></label><input type="range" id="duty" min="34" max="86" value="62"></div>
+  <div class="ctl"><label>lift <b id="vLift">9</b></label><input type="range" id="lift" min="2" max="20" value="9"></div>
+  <div class="ctl"><label>bob <b id="vBob">3.0</b></label><input type="range" id="bob" min="0" max="80" value="30"></div>
+  <div class="ctl"><label>camera pitch <b id="vPitch">42°</b></label><input type="range" id="pitch" min="18" max="68" value="42"></div>
+  <div class="ctl"><label>slice gap <b id="vGap">1.0</b></label><input type="range" id="gap" min="4" max="26" value="10"></div>
+  <div class="row"><button id="bSlices" aria-pressed="false">show slices</button><button id="bPause" aria-pressed="false">pause</button></div>
+</div>
+<div class="title">
+  <h1>Stacked slices, a solved walk</h1>
+  <p>Three rigs on one renderer. Each limb is a column of 2D slices offset up the screen; the legs are solved every frame with two-bone IK against a foot planted in the world.</p>
+</div>
+<footer>Inspired by <a href="https://github.com/loktar00/sprite-stack-animation" target="_blank" rel="noopener">loktar00/sprite-stack-animation</a> · UI Spotlight Day 175 · Drop #1</footer>
+<script>
+"use strict";
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(2, devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener("resize", resize);
+
+/* ---------- build slice strips procedurally (no PNG assets) ---------- */
+// A "part" is an offscreen canvas holding N slices side by side, bottom slice leftmost.
+// Pixels with nothing above them are the top face, so they are drawn lighter.
+function makePart(slices, cell, shape, hue, sat) {
+  const cvs = document.createElement("canvas");
+  cvs.width = slices * cell; cvs.height = cell;
+  const g = cvs.getContext("2d");
+  for (let i = 0; i < slices; i++) {
+    const t = slices === 1 ? 0 : i / (slices - 1);
+    const [rw, rh, inset] = shape(t);
+    const x = i * cell + cell / 2, y = cell / 2;
+    const top = i === slices - 1;
+    const lum = 26 + t * 16 + (top ? 26 : 0);
+    g.fillStyle = "hsl(" + hue + " " + sat + "% " + lum + "%)";
+    g.beginPath();
+    g.roundRect(x - rw / 2, y - rh / 2, rw, rh, Math.min(rw, rh) * inset);
+    g.fill();
+    g.strokeStyle = "hsla(" + hue + " " + sat + "% " + (lum + 16) + "% / .85)";
+    g.lineWidth = 1; g.stroke();
+  }
+  return { img: cvs, slices, cell };
+}
+const CELL = 26;
+const torsoShape = w => t => [w * (1 - .22 * t), w * .62, .42];
+const limbShape = w => () => [w, w * .92, .5];
+const headShape = w => t => [w * (1 - .55 * t * t), w * (1 - .5 * t * t), .5];
+
+function buildRig(cfg) {
+  const h = cfg.hue;
+  return {
+    cfg,
+    torso: makePart(9, CELL, torsoShape(cfg.torsoW), h, 44),
+    head: makePart(7, CELL, headShape(cfg.headW), h, 30),
+    thigh: makePart(5, CELL, limbShape(cfg.limbW), h, 52),
+    shin: makePart(5, CELL, limbShape(cfg.limbW * .86), h, 52),
+    arm: makePart(5, CELL, limbShape(cfg.limbW * .8), h, 48),
+    foot: makePart(3, CELL, limbShape(cfg.limbW * 1.1), h + 8, 58)
+  };
+}
+const RIGS = [
+  buildRig({ name: "strider", hue: 198, torsoW: 15, headW: 12, limbW: 6.4, thigh: 15, shin: 15, standHip: 27, scale: 2.5, radius: 118, speed: 1, kneeHint: 1 }),
+  buildRig({ name: "waddler", hue: 44, torsoW: 18, headW: 13, limbW: 7.4, thigh: 10, shin: 10, standHip: 17.5, scale: 2.3, radius: 72, speed: .78, kneeHint: 1 }),
+  buildRig({ name: "sprinter", hue: 320, torsoW: 13, headW: 10.5, limbW: 5.6, thigh: 17, shin: 16, standHip: 30, scale: 2.1, radius: 162, speed: 1.5, kneeHint: -1 })
+];
+
+/* ---------- the stacking renderer ---------- */
+const P = { stride: 46, duty: .62, lift: 9, bob: 3, pitch: 42, gap: 1, slices: false, paused: false };
+let queue = [];
+function stack(part, x, y, z, angle, scale) {
+  queue.push({ part, x, y, z, angle, scale });
+}
+function flush(ox, oy) {
+  queue.sort((a, b) => (a.y + a.z * .001) - (b.y + b.z * .001) || a.z - b.z);
+  const ys = Math.cos(P.pitch * Math.PI / 180), rise = Math.sin(P.pitch * Math.PI / 180);
+  for (const q of queue) {
+    const { part } = q;
+    for (let i = 0; i < part.slices; i++) {
+      const sx = ox + q.x * q.scale;
+      const sy = oy + q.y * q.scale * ys - (q.z + i * P.gap) * q.scale * rise;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(1, ys);
+      ctx.rotate(q.angle);
+      ctx.globalAlpha = P.slices ? .82 : 1;
+      ctx.drawImage(part.img, i * part.cell, 0, part.cell, part.cell,
+        -part.cell / 2 * q.scale, -part.cell / 2 * q.scale, part.cell * q.scale, part.cell * q.scale);
+      ctx.restore();
+    }
+  }
+  queue.length = 0;
+}
+
+/* ---------- the walk: distance-driven gait + two-bone IK ---------- */
+// Planted foot stays where it was put; the body travels over it. Hip height is solved
+// so the planted leg can always reach the ground, which is what kills foot sliding.
+function solveKnee(hipX, hipZ, footX, footZ, thigh, shin, hint) {
+  const dx = footX - hipX, dz = footZ - hipZ;
+  let d = Math.hypot(dx, dz);
+  d = Math.min(d, thigh + shin - .001);
+  const a = Math.acos(Math.min(1, Math.max(-1, (thigh * thigh + d * d - shin * shin) / (2 * thigh * d))));
+  const base = Math.atan2(dz, dx);
+  const ang = base + a * hint;
+  return { kx: hipX + Math.cos(ang) * thigh, kz: hipZ + Math.sin(ang) * thigh };
+}
+function drawWalker(rig, dist, ox, oy) {
+  const c = rig.cfg, stride = P.stride, duty = P.duty;
+  const ang = dist / c.radius;                       // position on the lap
+  const px = Math.cos(ang) * c.radius, py = Math.sin(ang) * c.radius;
+  const facing = ang + Math.PI / 2;
+  const phase = (dist / stride) % 1;                 // 0..1 across two steps
+
+  // per-leg gait: planted for `duty` of the cycle, swinging for the rest
+  const legs = [0, .5].map((off, i) => {
+    const t = (phase + off) % 1;
+    let along, lift = 0;
+    if (t < duty) { along = stride * (.5 - t / duty);  }          // planted: slides back under the body
+    else {
+      const u = (t - duty) / (1 - duty);
+      const e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      along = stride * (-.5 + e);
+      lift = Math.sin(u * Math.PI) * P.lift;
+    }
+    return { along, lift, planted: t < duty, side: i ? 1 : -1 };
+  });
+
+  // hips: bob twice per stride, rotate toward the leading leg, shoulders counter
+  const bob = Math.sin(phase * Math.PI * 4) * P.bob;
+  const twist = Math.sin(phase * Math.PI * 2) * .2;
+  const hipZ = c.standHip + bob;
+  const fwd = [Math.cos(facing), Math.sin(facing)];
+  const side = [-fwd[1], fwd[0]];
+  const at = (along, lateral) => [px + fwd[0] * along + side[0] * lateral, py + fwd[1] * along + side[1] * lateral];
+
+  // shadow
+  ctx.save();
+  const ys = Math.cos(P.pitch * Math.PI / 180);
+  ctx.translate(ox + px * c.scale, oy + py * c.scale * ys);
+  ctx.scale(1, ys);
+  ctx.fillStyle = "rgba(0,0,0,.34)";
+  ctx.beginPath(); ctx.ellipse(0, 0, 16 * c.scale, 16 * c.scale, 0, 0, 6.3); ctx.fill();
+  ctx.restore();
+
+  for (const leg of legs) {
+    const [fx, fy] = at(leg.along, leg.side * 4.6);
+    const [hx, hy] = at(0, leg.side * 4.6);
+    const k = solveKnee(0, hipZ, leg.along, leg.lift, c.thigh, c.shin, c.kneeHint);
+    const [kx, ky] = at(k.kx, leg.side * 4.6);
+    stack(rig.thigh, (hx + kx) / 2, (hy + ky) / 2, (hipZ + k.kz) / 2, facing + twist, c.scale);
+    stack(rig.shin, (kx + fx) / 2, (ky + fy) / 2, (k.kz + leg.lift) / 2, facing, c.scale);
+    stack(rig.foot, fx, fy, leg.lift, facing, c.scale);
+  }
+  const [tx, ty] = at(0, 0);
+  stack(rig.torso, tx, ty, hipZ + 4, facing + twist, c.scale);
+  stack(rig.head, tx, ty, hipZ + 16, facing - twist * .6, c.scale);
+  for (const s of [-1, 1]) {
+    const swing = Math.sin(phase * Math.PI * 2 + (s > 0 ? Math.PI : 0)) * stride * .3;
+    const [ax, ay] = at(swing, s * 8.4);
+    stack(rig.arm, ax, ay, hipZ + 9, facing - twist, c.scale);
+  }
+}
+
+/* ---------- ground + loop ---------- */
+function ground(ox, oy) {
+  const ys = Math.cos(P.pitch * Math.PI / 180);
+  ctx.save();
+  ctx.translate(ox, oy); ctx.scale(1, ys);
+  const g = ctx.createRadialGradient(0, 0, 10, 0, 0, 520);
+  g.addColorStop(0, "rgba(56,189,248,.14)"); g.addColorStop(1, "rgba(6,9,16,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 520, 0, 6.3); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.07)"; ctx.lineWidth = 1;
+  for (const r of [72, 118, 162]) { ctx.beginPath(); ctx.arc(0, 0, r * 2.3, 0, 6.3); ctx.stroke(); }
+  ctx.restore();
+}
+let dist = 0, last = 0;
+function frame(t) {
+  const dt = Math.min(50, t - last) / 1000; last = t;
+  if (!P.paused) dist += dt * 62;
+  ctx.clearRect(0, 0, W, H);
+  const ox = W / 2, oy = H * .56;
+  ground(ox, oy);
+  RIGS.forEach((rig, i) => drawWalker(rig, dist * rig.cfg.speed + i * 90, ox, oy));
+  flush(ox, oy);
+  if (P.slices) {
+    ctx.fillStyle = "rgba(232,237,247,.5)";
+    ctx.font = "11px ui-monospace,monospace";
+    ctx.fillText("slice gap " + P.gap.toFixed(1) + "  ·  " + (RIGS.length * 9) + " stacks  ·  " + Math.round(dist) + " px travelled", 16, H - 70);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- controls ---------- */
+const bind = (id, label, fn, fmt) => {
+  const el = document.getElementById(id), out = document.getElementById(label);
+  const upd = () => { const v = fn(+el.value); out.textContent = fmt ? fmt(v) : v; };
+  el.addEventListener("input", upd); upd();
+};
+bind("stride", "vStride", v => (P.stride = v));
+bind("duty", "vDuty", v => (P.duty = v / 100), v => v.toFixed(2));
+bind("lift", "vLift", v => (P.lift = v));
+bind("bob", "vBob", v => (P.bob = v / 10), v => v.toFixed(1));
+bind("pitch", "vPitch", v => (P.pitch = v), v => v + "°");
+bind("gap", "vGap", v => (P.gap = v / 10), v => v.toFixed(1));
+const bS = document.getElementById("bSlices"), bP = document.getElementById("bPause");
+bS.onclick = () => { P.slices = !P.slices; P.gap = P.slices ? 2.4 : 1; document.getElementById("gap").value = P.gap * 10; document.getElementById("vGap").textContent = P.gap.toFixed(1); bS.setAttribute("aria-pressed", String(P.slices)); };
+bP.onclick = () => { P.paused = !P.paused; bP.setAttribute("aria-pressed", String(P.paused)); };
+addEventListener("pointerdown", e => { if (e.target === cv) { P.paused = !P.paused; bP.setAttribute("aria-pressed", String(P.paused)); } });
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) P.paused = true;
+resize(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
