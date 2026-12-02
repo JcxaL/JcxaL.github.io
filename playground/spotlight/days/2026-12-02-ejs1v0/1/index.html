@@ -60,9 +60,12 @@ footer a{color:#7b879e}
 <script>
 "use strict";
 const cv = document.getElementById("c"), ctx = cv.getContext("2d");
-let W = 0, H = 0, DPR = 1;
+let W = 0, H = 0, DPR = 1, K = 1;
 function resize() {
-  DPR = Math.min(2, devicePixelRatio || 1);
+  // ~190 scaled blits a frame is fill-bound, so a phone gets fewer device pixels:
+  // a lower cap on DPR and a smaller world scale, which together cut the fill ~2.5x.
+  DPR = Math.min(innerWidth < 760 ? 1.25 : 2, devicePixelRatio || 1);
+  K = innerWidth < 760 ? .7 : 1;
   W = cv.clientWidth; H = cv.clientHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -123,21 +126,24 @@ function stack(part, x, y, z, angle, scale) {
 function flush(ox, oy) {
   queue.sort((a, b) => (a.y + a.z * .001) - (b.y + b.z * .001) || a.z - b.z);
   const ys = Math.cos(P.pitch * Math.PI / 180), rise = Math.sin(P.pitch * Math.PI / 180);
+  // One setTransform per slice instead of a save/translate/scale/rotate/restore stack:
+  // the matrix for scale(1,ys)·rotate(a) is written out by hand, and only its vertical
+  // translation changes from slice to slice. That is the whole frame budget on a phone.
+  ctx.globalAlpha = P.slices ? .82 : 1;
   for (const q of queue) {
     const { part } = q;
+    const ca = Math.cos(q.angle), sa = Math.sin(q.angle);
+    const a = DPR * ca, b = DPR * ys * sa, c = -DPR * sa, d = DPR * ys * ca;
+    const sx = ox + q.x * q.scale, syBase = oy + q.y * q.scale * ys;
+    const half = -part.cell / 2 * q.scale, size = part.cell * q.scale;
     for (let i = 0; i < part.slices; i++) {
-      const sx = ox + q.x * q.scale;
-      const sy = oy + q.y * q.scale * ys - (q.z + i * P.gap) * q.scale * rise;
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.scale(1, ys);
-      ctx.rotate(q.angle);
-      ctx.globalAlpha = P.slices ? .82 : 1;
-      ctx.drawImage(part.img, i * part.cell, 0, part.cell, part.cell,
-        -part.cell / 2 * q.scale, -part.cell / 2 * q.scale, part.cell * q.scale, part.cell * q.scale);
-      ctx.restore();
+      const sy = syBase - (q.z + i * P.gap) * q.scale * rise;
+      ctx.setTransform(a, b, c, d, DPR * sx, DPR * sy);
+      ctx.drawImage(part.img, i * part.cell, 0, part.cell, part.cell, half, half, size, size);
     }
   }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalAlpha = 1;
   queue.length = 0;
 }
 
@@ -154,7 +160,7 @@ function solveKnee(hipX, hipZ, footX, footZ, thigh, shin, hint) {
   return { kx: hipX + Math.cos(ang) * thigh, kz: hipZ + Math.sin(ang) * thigh };
 }
 function drawWalker(rig, dist, ox, oy) {
-  const c = rig.cfg, stride = P.stride, duty = P.duty;
+  const c = { ...rig.cfg, scale: rig.cfg.scale * K }, stride = P.stride, duty = P.duty;
   const ang = dist / c.radius;                       // position on the lap
   const px = Math.cos(ang) * c.radius, py = Math.sin(ang) * c.radius;
   const facing = ang + Math.PI / 2;
@@ -183,13 +189,11 @@ function drawWalker(rig, dist, ox, oy) {
   const at = (along, lateral) => [px + fwd[0] * along + side[0] * lateral, py + fwd[1] * along + side[1] * lateral];
 
   // shadow
-  ctx.save();
-  const ys = Math.cos(P.pitch * Math.PI / 180);
-  ctx.translate(ox + px * c.scale, oy + py * c.scale * ys);
-  ctx.scale(1, ys);
+  const ysh = Math.cos(P.pitch * Math.PI / 180);
   ctx.fillStyle = "rgba(0,0,0,.34)";
-  ctx.beginPath(); ctx.ellipse(0, 0, 16 * c.scale, 16 * c.scale, 0, 0, 6.3); ctx.fill();
-  ctx.restore();
+  ctx.beginPath();
+  ctx.ellipse(ox + px * c.scale, oy + py * c.scale * ysh, 16 * c.scale, 16 * c.scale * ysh, 0, 0, 6.3);
+  ctx.fill();
 
   for (const leg of legs) {
     const [fx, fy] = at(leg.along, leg.side * 4.6);
@@ -211,16 +215,28 @@ function drawWalker(rig, dist, ox, oy) {
 }
 
 /* ---------- ground + loop ---------- */
-function ground(ox, oy) {
+// The ground never changes between frames unless the camera pitch or the viewport
+// does, so it is baked once into its own canvas and blitted.
+let groundCache = null, groundKey = "";
+function bakeGround() {
   const ys = Math.cos(P.pitch * Math.PI / 180);
-  ctx.save();
-  ctx.translate(ox, oy); ctx.scale(1, ys);
-  const g = ctx.createRadialGradient(0, 0, 10, 0, 0, 520);
+  const r = 520, cvs = document.createElement("canvas");
+  cvs.width = Math.ceil(r * 2 * DPR); cvs.height = Math.ceil(r * 2 * ys * DPR);
+  const g2 = cvs.getContext("2d");
+  g2.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g2.translate(r, r * ys); g2.scale(1, ys);
+  const g = g2.createRadialGradient(0, 0, 10, 0, 0, r);
   g.addColorStop(0, "rgba(56,189,248,.14)"); g.addColorStop(1, "rgba(6,9,16,0)");
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 520, 0, 6.3); ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.07)"; ctx.lineWidth = 1;
-  for (const r of [72, 118, 162]) { ctx.beginPath(); ctx.arc(0, 0, r * 2.3, 0, 6.3); ctx.stroke(); }
-  ctx.restore();
+  g2.fillStyle = g; g2.beginPath(); g2.arc(0, 0, r, 0, 6.3); g2.fill();
+  g2.strokeStyle = "rgba(255,255,255,.07)"; g2.lineWidth = 1;
+  for (const rr of [72, 118, 162]) { g2.beginPath(); g2.arc(0, 0, rr * 2.3, 0, 6.3); g2.stroke(); }
+  groundCache = { cvs, r, ys };
+}
+function ground(ox, oy) {
+  const key = P.pitch.toFixed(1) + "|" + DPR + "|" + K;
+  if (key !== groundKey) { bakeGround(); groundKey = key; }
+  const { cvs, r, ys } = groundCache, rr = r * K;
+  ctx.drawImage(cvs, 0, 0, cvs.width, cvs.height, ox - rr, oy - rr * ys, rr * 2, rr * 2 * ys);
 }
 let dist = 0, last = 0;
 function frame(t) {
