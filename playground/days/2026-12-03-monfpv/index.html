@@ -1,0 +1,1449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tidelock — Orbital Mechanics Lab</title>
+<meta name="description" content="An n-body gravity sandbox: launch worlds by dragging, switch reference frames, plan burns and export the run.">
+<style>
+  *{box-sizing:border-box}
+  :root{
+    --bg:#05070d; --bg2:#080c16; --panel:rgba(11,17,32,.82); --line:rgba(125,211,252,.16);
+    --ink:#e8edf7; --dim:#8da2c0; --cy:#7dd3fc; --am:#fbbf24; --vi:#a78bfa; --gr:#34d399; --rd:#fb7185;
+    --r:14px; --sh:0 18px 48px rgba(0,0,0,.55);
+  }
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;
+    -webkit-text-size-adjust:100%;overscroll-behavior:none}
+  #app{position:fixed;inset:0}
+  canvas#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+  /* ---------- top bar ---------- */
+  #top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;
+    padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));pointer-events:none;z-index:6}
+  .brand{display:flex;align-items:baseline;gap:8px;padding:7px 12px;border-radius:999px;
+    background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(14px);box-shadow:var(--sh);pointer-events:auto}
+  .brand b{font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:var(--cy)}
+  .brand span{font-size:11px;color:var(--dim);letter-spacing:.04em}
+  #hud{display:flex;gap:6px;flex-wrap:wrap;flex:1;justify-content:center;pointer-events:none}
+  .chip{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:6px 9px;border-radius:999px;
+    background:rgba(8,12,22,.74);border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .chip b{color:var(--ink);font-weight:600}
+  .chip.k{color:var(--am)}
+  .iconbtn{pointer-events:auto;width:40px;height:40px;border-radius:12px;background:var(--panel);
+    border:1px solid var(--line);color:var(--ink);font-size:17px;cursor:pointer;backdrop-filter:blur(14px);box-shadow:var(--sh)}
+  .iconbtn:active{transform:scale(.94)}
+  /* ---------- hint ---------- */
+  #hint{position:absolute;left:50%;transform:translateX(-50%);top:62px;z-index:5;
+    font-size:12px;color:var(--dim);background:rgba(8,12,22,.8);border:1px solid var(--line);
+    padding:7px 14px;border-radius:999px;backdrop-filter:blur(10px);transition:opacity .5s;max-width:92vw;text-align:center}
+  #hint.gone{opacity:0;pointer-events:none}
+  /* ---------- dock ---------- */
+  #dock{position:absolute;left:50%;transform:translateX(-50%);bottom:max(14px,env(safe-area-inset-bottom));
+    display:flex;align-items:center;gap:6px;padding:7px;border-radius:999px;background:var(--panel);
+    border:1px solid var(--line);backdrop-filter:blur(14px);box-shadow:var(--sh);z-index:7}
+  #dock button{min-width:42px;height:38px;border-radius:999px;border:1px solid transparent;background:rgba(125,211,252,.08);
+    color:var(--ink);font-size:13px;cursor:pointer}
+  #dock button:active{transform:scale(.93)}
+  #dock button.hot{background:rgba(251,191,36,.18);border-color:rgba(251,191,36,.4);color:var(--am)}
+  #warpLbl,#clock{font:12px/1 ui-monospace,Menlo,monospace;color:var(--dim);padding:0 6px;min-width:42px;text-align:center}
+  /* ---------- side panel ---------- */
+  #panel{position:absolute;top:62px;right:12px;width:316px;max-height:calc(100% - 140px);
+    display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--r);backdrop-filter:blur(16px);box-shadow:var(--sh);z-index:6;overflow:hidden;
+    transition:transform .32s cubic-bezier(.22,1,.3,1),opacity .25s}
+  #panel.hide{transform:translateX(118%);opacity:0;pointer-events:none}
+  #tabs{flex:none;display:flex;gap:2px;padding:6px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;background:rgba(8,12,22,.6)}
+  #tabs::-webkit-scrollbar{display:none}
+  #tabs button{flex:1;min-width:58px;padding:8px 6px;border-radius:9px;border:0;background:transparent;color:var(--dim);
+    font-size:12px;font-weight:600;cursor:pointer;letter-spacing:.02em}
+  #tabs button.on{background:rgba(125,211,252,.14);color:var(--cy)}
+  .panes{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;-webkit-overflow-scrolling:touch}
+  .tabpane{display:none}
+  .tabpane.on{display:block}
+  h4{margin:0 0 8px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:700}
+  h4+.grp{margin-bottom:14px}
+  .grp{margin-bottom:14px}
+  .row{display:flex;align-items:center;gap:8px;margin:7px 0}
+  .row label{flex:1;font-size:12px;color:var(--dim)}
+  .row output{font:11px/1 ui-monospace,Menlo,monospace;color:var(--cy);min-width:48px;text-align:right}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;margin:0}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:rgba(125,211,252,.2)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:50%;
+    background:var(--cy);border:2px solid #061018;box-shadow:0 0 10px rgba(125,211,252,.6);cursor:pointer}
+  input[type=range]::-moz-range-track{height:4px;border-radius:999px;background:rgba(125,211,252,.2)}
+  input[type=range]::-moz-range-thumb{width:16px;height:16px;border:2px solid #061018;border-radius:50%;background:var(--cy)}
+  .sld{display:block;margin:2px 0 8px}
+  .btns{display:flex;flex-wrap:wrap;gap:6px}
+  .btn{flex:1 1 auto;min-height:36px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);
+    background:rgba(125,211,252,.07);color:var(--ink);font-size:12px;font-weight:600;cursor:pointer;text-align:center}
+  .btn:active{transform:scale(.96)}
+  .btn.on{background:rgba(125,211,252,.2);border-color:rgba(125,211,252,.5);color:var(--cy)}
+  .btn.warn{background:rgba(251,113,133,.1);border-color:rgba(251,113,133,.3);color:var(--rd)}
+  .btn.go{background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.35);color:var(--gr)}
+  .btn.full{flex:1 1 100%}
+  .presets .btn{flex:1 1 46%;text-align:left;line-height:1.25}
+  .presets .btn small{display:block;color:var(--dim);font-weight:400;font-size:10px;margin-top:2px}
+  .list{display:flex;flex-direction:column;gap:4px;max-height:168px;overflow-y:auto}
+  .bitem{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;border:1px solid transparent;
+    background:rgba(255,255,255,.03);cursor:pointer;font-size:12px}
+  .bitem.on{border-color:rgba(125,211,252,.45);background:rgba(125,211,252,.12)}
+  .dot{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 8px currentColor}
+  .bitem .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bitem .mm{font:10px/1 ui-monospace,Menlo,monospace;color:var(--dim)}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font:11px/1.5 ui-monospace,Menlo,monospace}
+  .kv span:nth-child(odd){color:var(--dim)}
+  .kv span:nth-child(even){text-align:right;color:var(--ink)}
+  .note{font-size:11px;color:var(--dim);margin:6px 0 0;line-height:1.5}
+  .seg{display:flex;gap:3px;padding:3px;border-radius:10px;background:rgba(255,255,255,.04)}
+  .seg button{flex:1;padding:7px 4px;border:0;border-radius:8px;background:transparent;color:var(--dim);font-size:11px;font-weight:600;cursor:pointer}
+  .seg button.on{background:rgba(125,211,252,.18);color:var(--cy)}
+  select,input[type=text]{width:100%;padding:8px;border-radius:9px;border:1px solid var(--line);
+    background:rgba(5,8,14,.7);color:var(--ink);font-size:12px;font-family:inherit}
+  #spark{width:100%;height:56px;display:block;border-radius:9px;background:rgba(5,8,14,.6);border:1px solid var(--line)}
+  #toast{position:absolute;left:50%;bottom:76px;transform:translate(-50%,14px);z-index:9;opacity:0;
+    padding:9px 16px;border-radius:999px;background:rgba(52,211,153,.16);border:1px solid rgba(52,211,153,.4);
+    color:var(--gr);font-size:12px;font-weight:600;transition:all .28s cubic-bezier(.22,1,.3,1);pointer-events:none;white-space:nowrap}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  .back{position:absolute;left:12px;bottom:max(14px,env(safe-area-inset-bottom));z-index:7;
+    font-size:12px;text-decoration:none;color:var(--dim);padding:9px 13px;border-radius:999px;
+    background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(12px)}
+  .back:hover{color:var(--cy)}
+  @media (max-width:820px){
+    #panel{top:auto;left:8px;right:8px;bottom:0;width:auto;max-height:52vh;border-radius:var(--r) var(--r) 0 0;
+      padding-bottom:env(safe-area-inset-bottom)}
+    #panel.hide{transform:translateY(112%)}
+    #dock{bottom:calc(52vh + 10px)}
+    #panel.hide ~ #dock{bottom:max(14px,env(safe-area-inset-bottom))}
+    .back{display:none}
+    #toast{bottom:calc(52vh + 58px)}
+    #hud .chip.opt{display:none}
+    .brand span{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="cv"></canvas>
+
+  <header id="top">
+    <div class="brand"><b>Tidelock</b><span>orbital mechanics lab</span></div>
+    <div id="hud"></div>
+    <button id="panelToggle" class="iconbtn" title="Panel">▦</button>
+  </header>
+
+  <div id="hint">Drag out from empty space to launch a world · scroll or pinch to zoom</div>
+
+  <aside id="panel">
+    <nav id="tabs">
+      <button data-tab="build" class="on">Build</button>
+      <button data-tab="body">Body</button>
+      <button data-tab="flight">Flight</button>
+      <button data-tab="view">View</button>
+      <button data-tab="data">Data</button>
+    </nav>
+    <div class="panes">
+
+      <section class="tabpane on" id="pane-build">
+        <h4>Tool</h4>
+        <div class="grp seg" id="toolSeg">
+          <button data-tool="select" class="on">Select</button>
+          <button data-tool="place">Launch</button>
+          <button data-tool="pan">Pan</button>
+        </div>
+        <h4>New body</h4>
+        <div class="grp">
+          <div class="seg" id="kindSeg">
+            <button data-kind="star">Star</button>
+            <button data-kind="planet" class="on">Planet</button>
+            <button data-kind="moon">Moon</button>
+            <button data-kind="craft">Craft</button>
+          </div>
+          <div class="row"><label for="newMass">Mass</label><output id="newMassOut">40</output></div>
+          <input class="sld" type="range" id="newMass" min="0" max="100" value="46">
+          <div class="btns">
+            <button class="btn" id="addOrbit">Add on circular orbit</button>
+            <button class="btn" id="addRing">Add 12-body ring</button>
+          </div>
+          <p class="note">In <b>Launch</b> mode, press and drag on empty space: the arrow is the launch velocity, the dotted line is where it will go.</p>
+        </div>
+        <h4>Systems</h4>
+        <div class="grp btns presets" id="presetList"></div>
+        <div class="btns">
+          <button class="btn warn" id="clearAll">Clear space</button>
+          <button class="btn" id="btnMerge">Merge on contact: on</button>
+        </div>
+      </section>
+
+      <section class="tabpane" id="pane-body">
+        <h4>Selected</h4>
+        <div class="grp" id="selWrap">
+          <input type="text" id="selName" maxlength="18" placeholder="name">
+          <div class="row"><label for="selMass">Mass</label><output id="selMassOut">—</output></div>
+          <input class="sld" type="range" id="selMass" min="0" max="100" value="50">
+          <div class="row"><label for="selRad">Radius</label><output id="selRadOut">—</output></div>
+          <input class="sld" type="range" id="selRad" min="2" max="60" value="8">
+          <div class="kv" id="selKV"></div>
+          <div class="btns" style="margin-top:10px">
+            <button class="btn go" id="circ">Circularise</button>
+            <button class="btn" id="reverse">Reverse v</button>
+            <button class="btn" id="anchor">Anchor</button>
+            <button class="btn warn" id="delBody">Delete</button>
+          </div>
+        </div>
+        <h4>All bodies</h4>
+        <div class="list" id="bodyList"></div>
+      </section>
+
+      <section class="tabpane" id="pane-flight">
+        <h4>Manoeuvre node</h4>
+        <div class="grp">
+          <p class="note" id="flightNote" style="margin-top:0">Select a body to plan a burn.</p>
+          <div class="row"><label for="nodeT">Burn in</label><output id="nodeTOut">20.0</output></div>
+          <input class="sld" type="range" id="nodeT" min="0" max="240" step="0.5" value="20">
+          <div class="row"><label for="nodePro">Prograde Δv</label><output id="nodeProOut">+0.00</output></div>
+          <input class="sld" type="range" id="nodePro" min="-4" max="4" step="0.02" value="0">
+          <div class="row"><label for="nodeRad">Radial Δv</label><output id="nodeRadOut">+0.00</output></div>
+          <input class="sld" type="range" id="nodeRad" min="-4" max="4" step="0.02" value="0">
+          <div class="btns">
+            <button class="btn go" id="armBurn">Arm burn</button>
+            <button class="btn" id="burnNow">Burn now</button>
+            <button class="btn" id="clearNode">Clear</button>
+          </div>
+          <div class="kv" id="flightKV" style="margin-top:10px"></div>
+        </div>
+        <h4>Prediction</h4>
+        <div class="grp">
+          <div class="row"><label for="predLen">Look ahead</label><output id="predLenOut">900</output></div>
+          <input class="sld" type="range" id="predLen" min="200" max="2600" step="100" value="900">
+          <div class="btns"><button class="btn on full" id="predToggle">Ghost path: on</button></div>
+        </div>
+      </section>
+
+      <section class="tabpane" id="pane-view">
+        <h4>Reference frame</h4>
+        <div class="grp">
+          <div class="seg" id="frameSeg">
+            <button data-frame="bary" class="on">Barycentre</button>
+            <button data-frame="body">Follow</button>
+            <button data-frame="rot">Co-rotating</button>
+          </div>
+          <p class="note">Co-rotating freezes a two-body pair in place — the Lagrange points stop moving and the trojans sit still.</p>
+          <div class="row"><label for="rotA">Primary</label></div>
+          <select id="rotA"></select>
+          <div class="row"><label for="rotB">Secondary</label></div>
+          <select id="rotB"></select>
+        </div>
+        <h4>Overlays</h4>
+        <div class="grp">
+          <div class="btns">
+            <button class="btn" id="fieldToggle">Potential field</button>
+            <button class="btn on" id="conicToggle">Osculating orbit</button>
+            <button class="btn on" id="labelToggle">Labels</button>
+            <button class="btn" id="gridToggle">Grid</button>
+          </div>
+          <div class="row"><label for="trailLen">Trail length</label><output id="trailLenOut">520</output></div>
+          <input class="sld" type="range" id="trailLen" min="0" max="1200" step="20" value="520">
+          <div class="row"><label for="zoomS">Zoom</label><output id="zoomOut">1.00×</output></div>
+          <input class="sld" type="range" id="zoomS" min="-180" max="180" value="0">
+          <div class="btns"><button class="btn full" id="fitAll">Fit everything</button></div>
+        </div>
+      </section>
+
+      <section class="tabpane" id="pane-data">
+        <h4>Conservation</h4>
+        <div class="grp">
+          <canvas id="spark" width="560" height="112"></canvas>
+          <div class="kv" id="consKV" style="margin-top:8px"></div>
+          <p class="note">Leapfrog integration: energy should wobble but not wander. Big drift means the step is too coarse — ease off the warp.</p>
+        </div>
+        <h4>Recorder</h4>
+        <div class="grp">
+          <div class="btns">
+            <button class="btn" id="recToggle">Record: off</button>
+            <button class="btn" id="recClear">Clear</button>
+          </div>
+          <div class="kv" id="recKV" style="margin-top:8px"></div>
+        </div>
+        <h4>Take it with you</h4>
+        <div class="grp btns">
+          <button class="btn" id="expPNG">Export PNG</button>
+          <button class="btn" id="expCSV">Export CSV</button>
+          <button class="btn" id="expJSON">Export JSON</button>
+          <button class="btn full" id="copyLink">Copy share link</button>
+        </div>
+        <h4>Saved systems</h4>
+        <div class="grp btns" id="slotList"></div>
+        <p class="note">Slots and settings live in this browser's localStorage. The share link carries the whole system in the URL.</p>
+      </section>
+
+    </div>
+  </aside>
+
+  <footer id="dock">
+    <button id="btnPause" title="Pause (space)">❚❚</button>
+    <button id="btnSlower" title="Slower ([)">«</button>
+    <span id="warpLbl">1.0×</span>
+    <button id="btnFaster" title="Faster (])">»</button>
+    <button id="btnStep" title="Single step">⏭</button>
+    <span id="clock">T+0.0</span>
+  </footer>
+
+  <a class="back" href="../../">← playground</a>
+  <div id="toast"></div>
+</div>
+<script>
+(() => {
+'use strict';
+/* ============================================================
+   Tidelock — an n-body gravity lab.  G = 1, masses arbitrary.
+   Integrator: kick-drift-kick leapfrog, fixed step, softened.
+   ============================================================ */
+const DT = 0.02;            // physics step, time units
+const RATE = 6;             // time units advanced per real second at 1x
+const SOFT = 9;             // softening length squared
+const MAXT = 1200;          // trail ring capacity
+const PRED_DT = 0.08;       // coarse step used for predictions
+const WARPS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
+const PAL = ['#7dd3fc', '#34d399', '#a78bfa', '#fb7185', '#38bdf8', '#f472b6', '#fcd34d', '#2dd4bf'];
+const NAMES = ['Ceres','Vesta','Io','Thebe','Kepler','Nix','Styx','Dione','Rhea','Mimas','Ariel','Puck','Atlas','Pan','Leda','Elara'];
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const fmt = (v, d = 2) => (!isFinite(v) ? '∞' : Math.abs(v) >= 1e5 ? v.toExponential(1) : v.toFixed(d));
+
+/* ---------------- state ---------------- */
+const S = {
+  bodies: [], t: 0, warp: 2, paused: false, nextId: 1, merge: true,
+  acc: 0, dvSpent: 0, nameI: 0, craftI: 1, fx: [], E0: null, L0: null,
+  hist: [], rec: false, rows: [], frames: 0, lastPreset: 'Inner system'
+};
+const view = {
+  frame: 'bary', centerId: null, rotA: null, rotB: null,
+  trail: 520, field: false, conic: true, labels: true, grid: false, pred: true
+};
+const cam = { x: 0, y: 0, z: 1 };
+const node = { on: false, t: 20, pro: 0, rad: 0, bodyId: null };
+const newBody = { kind: 'planet', mass: 46 };
+let sel = null, tool = 'select', ghost = null, dragLaunch = null, predSteps = 900;
+
+/* ---------------- bodies ---------------- */
+const massFromSlider = v => 0.2 * Math.pow(60000, v / 100);
+const sliderFromMass = m => clamp(100 * Math.log(m / 0.2) / Math.log(60000), 0, 100);
+const radFor = (m, kind) => kind === 'craft' ? 3 : clamp(3.2 * Math.pow(Math.max(m, 0.05), 1 / 3.2), 2.5, 46);
+function colFor(kind) {
+  if (kind === 'star') return '#ffd27d';
+  if (kind === 'moon') return '#cbd5e1';
+  if (kind === 'craft') return '#fbbf24';
+  return PAL[S.bodies.length % PAL.length];
+}
+function autoName(kind) {
+  if (kind === 'star') return 'Sol';
+  if (kind === 'craft') return 'Probe-' + (S.craftI++);
+  return NAMES[(S.nameI++) % NAMES.length];
+}
+function mk(o) {
+  const kind = o.kind || 'planet';
+  const m = o.m == null ? 30 : o.m;
+  return {
+    id: S.nextId++, name: o.name || autoName(kind), kind, m,
+    r: o.r == null ? radFor(m, kind) : o.r,
+    x: o.x || 0, y: o.y || 0, vx: o.vx || 0, vy: o.vy || 0,
+    col: o.col || colFor(kind), fixed: !!o.fixed,
+    tx: [], ty: [], flash: 0
+  };
+}
+const byId = id => S.bodies.find(b => b.id === id) || null;
+const selBody = () => byId(sel);
+
+function zeroMomentum() {
+  let M = 0, px = 0, py = 0, cx = 0, cy = 0;
+  for (const b of S.bodies) { M += b.m; px += b.m * b.vx; py += b.m * b.vy; cx += b.m * b.x; cy += b.m * b.y; }
+  if (!M) return;
+  for (const b of S.bodies) { if (!b.fixed) { b.vx -= px / M; b.vy -= py / M; } b.x -= cx / M; b.y -= cy / M; }
+}
+
+/* ---------------- physics ---------------- */
+const AX = [], AY = [], PX = [], PY = [];
+function accel(bs, ax, ay) {
+  const n = bs.length;
+  for (let i = 0; i < n; i++) { ax[i] = 0; ay[i] = 0; }
+  for (let i = 0; i < n; i++) {
+    const a = bs[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = bs[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d2 = dx * dx + dy * dy + SOFT;
+      const inv = 1 / (d2 * Math.sqrt(d2));
+      ax[i] += b.m * dx * inv; ay[i] += b.m * dy * inv;
+      ax[j] -= a.m * dx * inv; ay[j] -= a.m * dy * inv;
+    }
+  }
+}
+function step(bs, dt, ax, ay) {
+  const n = bs.length, h = 0.5 * dt;
+  accel(bs, ax, ay);
+  for (let i = 0; i < n; i++) {
+    const b = bs[i]; if (b.fixed) continue;
+    b.vx += h * ax[i]; b.vy += h * ay[i];
+    b.x += dt * b.vx; b.y += dt * b.vy;
+  }
+  accel(bs, ax, ay);
+  for (let i = 0; i < n; i++) {
+    const b = bs[i]; if (b.fixed) continue;
+    b.vx += h * ax[i]; b.vy += h * ay[i];
+  }
+}
+function invariants(bs) {
+  let ke = 0, pe = 0, L = 0, Labs = 0;
+  for (let i = 0; i < bs.length; i++) {
+    const a = bs[i];
+    ke += 0.5 * a.m * (a.vx * a.vx + a.vy * a.vy);
+    const li = a.m * (a.x * a.vy - a.y * a.vx);
+    L += li; Labs += Math.abs(li);
+    for (let j = i + 1; j < bs.length; j++) {
+      const b = bs[j], dx = b.x - a.x, dy = b.y - a.y;
+      pe -= a.m * b.m / Math.sqrt(dx * dx + dy * dy + SOFT);
+    }
+  }
+  return { E: ke + pe, L, ke, pe, Labs };
+}
+function doMerges() {
+  for (let i = 0; i < S.bodies.length; i++) {
+    for (let j = i + 1; j < S.bodies.length; j++) {
+      const a = S.bodies[i], b = S.bodies[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const lim = (a.r + b.r) * 0.72;
+      if (dx * dx + dy * dy > lim * lim) continue;
+      const big = a.m >= b.m ? a : b, small = big === a ? b : a;
+      const M = a.m + b.m;
+      big.x = (a.m * a.x + b.m * b.x) / M; big.y = (a.m * a.y + b.m * b.y) / M;
+      if (!big.fixed) { big.vx = (a.m * a.vx + b.m * b.vx) / M; big.vy = (a.m * a.vy + b.m * b.vy) / M; }
+      big.m = M;
+      big.r = Math.cbrt(a.r ** 3 + b.r ** 3);
+      big.flash = 1;
+      S.fx.push({ x: big.x, y: big.y, r: big.r, a: 1 });
+      S.bodies.splice(S.bodies.indexOf(small), 1);
+      if (sel === small.id) sel = big.id;
+      if (view.centerId === small.id) view.centerId = big.id;
+      if (view.rotA === small.id) view.rotA = big.id;
+      if (view.rotB === small.id) view.rotB = big.id;
+      toast(small.name + ' merged into ' + big.name);
+      refreshLists();
+      return doMerges();
+    }
+  }
+}
+
+/* ---------------- orbital elements ---------------- */
+function primaryOf(b) {
+  let best = null, score = -1;
+  for (const o of S.bodies) {
+    if (o === b) continue;
+    const dx = o.x - b.x, dy = o.y - b.y;
+    const s = o.m / (dx * dx + dy * dy + SOFT);
+    if (s > score) { score = s; best = o; }
+  }
+  return best;
+}
+function elements(b) {
+  const p = primaryOf(b);
+  if (!p) return null;
+  const mu = p.m + b.m;
+  const rx = b.x - p.x, ry = b.y - p.y, vx = b.vx - p.vx, vy = b.vy - p.vy;
+  const r = Math.hypot(rx, ry), v2 = vx * vx + vy * vy, rv = rx * vx + ry * vy;
+  const ex = ((v2 - mu / r) * rx - rv * vx) / mu, ey = ((v2 - mu / r) * ry - rv * vy) / mu;
+  const e = Math.hypot(ex, ey);
+  const en = v2 / 2 - mu / r;
+  const a = -mu / (2 * en);
+  return {
+    p, mu, a, e, en, r, v: Math.sqrt(v2),
+    peri: a * (1 - e), apo: en < 0 ? a * (1 + e) : Infinity,
+    T: en < 0 ? 2 * Math.PI * Math.sqrt(a * a * a / mu) : Infinity,
+    argp: Math.atan2(ey, ex), closed: en < 0
+  };
+}
+function proRad(b) {
+  const p = primaryOf(b);
+  const vx = b.vx - (p ? p.vx : 0), vy = b.vy - (p ? p.vy : 0);
+  let s = Math.hypot(vx, vy);
+  if (s < 1e-9) { s = 1; }
+  const pro = [vx / s, vy / s];
+  let rx = p ? b.x - p.x : 1, ry = p ? b.y - p.y : 0;
+  const rl = Math.hypot(rx, ry) || 1;
+  return { pro, rad: [rx / rl, ry / rl] };
+}
+function applyBurn(b, pro, rad) {
+  const d = proRad(b);
+  b.vx += d.pro[0] * pro + d.rad[0] * rad;
+  b.vy += d.pro[1] * pro + d.rad[1] * rad;
+  S.dvSpent += Math.hypot(pro, rad);
+  S.fx.push({ x: b.x, y: b.y, r: b.r * 3, a: 1 });
+}
+
+/* ---------------- reference frames ---------------- */
+function frameState() {
+  let ox = 0, oy = 0, ovx = 0, ovy = 0, ang = 0, om = 0;
+  if (view.frame === 'body') {
+    const b = byId(view.centerId) || selBody() || S.bodies[0];
+    if (b) { ox = b.x; oy = b.y; ovx = b.vx; ovy = b.vy; }
+  } else if (view.frame === 'rot') {
+    const a = byId(view.rotA), b = byId(view.rotB);
+    if (a && b) {
+      const M = a.m + b.m;
+      ox = (a.m * a.x + b.m * b.x) / M; oy = (a.m * a.y + b.m * b.y) / M;
+      ovx = (a.m * a.vx + b.m * b.vx) / M; ovy = (a.m * a.vy + b.m * b.vy) / M;
+      const dx = b.x - a.x, dy = b.y - a.y, dvx = b.vx - a.vx, dvy = b.vy - a.vy;
+      ang = Math.atan2(dy, dx);
+      om = (dx * dvy - dy * dvx) / (dx * dx + dy * dy || 1);
+    }
+  } else {
+    let M = 0;
+    for (const b of S.bodies) { M += b.m; ox += b.m * b.x; oy += b.m * b.y; ovx += b.m * b.vx; ovy += b.m * b.vy; }
+    if (M) { ox /= M; oy /= M; ovx /= M; ovy /= M; } else { ox = oy = ovx = ovy = 0; }
+  }
+  return { ox, oy, ovx, ovy, ang, om, ca: Math.cos(ang), sa: Math.sin(ang) };
+}
+let F = frameState();
+const toViewX = (x, y) => (x - F.ox) * F.ca + (y - F.oy) * F.sa;
+const toViewY = (x, y) => -(x - F.ox) * F.sa + (y - F.oy) * F.ca;
+let W = 0, H = 0, DPR = 1;
+const sxOf = (x, y) => W / 2 + (toViewX(x, y) - cam.x) * cam.z;
+const syOf = (x, y) => H / 2 + (toViewY(x, y) - cam.y) * cam.z;
+function screenToWorld(sx, sy) {
+  const vx = (sx - W / 2) / cam.z + cam.x, vy = (sy - H / 2) / cam.z + cam.y;
+  return [F.ox + vx * F.ca - vy * F.sa, F.oy + vx * F.sa + vy * F.ca];
+}
+function viewVelToWorld(dvx, dvy, wx, wy) {
+  const dx = wx - F.ox, dy = wy - F.oy;
+  return [dvx * F.ca - dvy * F.sa + F.ovx - F.om * dy, dvx * F.sa + dvy * F.ca + F.ovy + F.om * dx];
+}
+function worldVelToView(b) {
+  const dx = b.x - F.ox, dy = b.y - F.oy;
+  const wx = b.vx - F.ovx + F.om * dy, wy = b.vy - F.ovy - F.om * dx;
+  return [wx * F.ca + wy * F.sa, -wx * F.sa + wy * F.ca];
+}
+
+/* ---------------- prediction ---------------- */
+function predict(targetIdx, steps, extra) {
+  const bs = S.bodies.map(b => ({ m: b.m, x: b.x, y: b.y, vx: b.vx, vy: b.vy, fixed: b.fixed }));
+  if (extra) bs.push({ m: extra.m, x: extra.x, y: extra.y, vx: extra.vx, vy: extra.vy, fixed: false });
+  const idx = extra ? bs.length - 1 : targetIdx;
+  if (idx < 0 || idx >= bs.length) return null;
+  const path = [];
+  let burnPt = null;
+  let t = S.t, burned = !(node.on && node.bodyId === (S.bodies[targetIdx] && S.bodies[targetIdx].id) && !extra);
+  const burnAt = S.t + node.t;
+  for (let k = 0; k < steps; k++) {
+    if (!burned && t >= burnAt) {
+      const b = bs[idx];
+      let best = null, score = -1;
+      for (let i = 0; i < bs.length; i++) {
+        if (i === idx) continue;
+        const dx = bs[i].x - b.x, dy = bs[i].y - b.y, s = bs[i].m / (dx * dx + dy * dy + SOFT);
+        if (s > score) { score = s; best = bs[i]; }
+      }
+      const vx = b.vx - (best ? best.vx : 0), vy = b.vy - (best ? best.vy : 0);
+      const sp = Math.hypot(vx, vy) || 1;
+      let rx = best ? b.x - best.x : 1, ry = best ? b.y - best.y : 0;
+      const rl = Math.hypot(rx, ry) || 1;
+      b.vx += (vx / sp) * node.pro + (rx / rl) * node.rad;
+      b.vy += (vy / sp) * node.pro + (ry / rl) * node.rad;
+      burned = true;
+      burnPt = [b.x, b.y];
+    }
+    step(bs, PRED_DT, PX, PY);
+    t += PRED_DT;
+    if (k % 2 === 0) path.push(bs[idx].x, bs[idx].y);
+  }
+  return { pts: path, burnPt };
+}
+
+/* ---------------- presets ---------------- */
+function circV(m, mu, r) { return Math.sqrt(mu / r); }
+const PRESETS = {
+  'Inner system': () => {
+    const out = [mk({ kind: 'star', name: 'Sol', m: 9000, r: 26 })];
+    const defs = [[130, 6, '#fcd34d'], [196, 14, '#7dd3fc'], [268, 20, '#34d399'], [348, 11, '#fb7185']];
+    defs.forEach(([r, m, c], i) => {
+      const a = i * 1.7;
+      const v = Math.sqrt((9000 + m) / r);
+      out.push(mk({ kind: 'planet', m, r: radFor(m), col: c, x: Math.cos(a) * r, y: Math.sin(a) * r, vx: -Math.sin(a) * v, vy: Math.cos(a) * v }));
+    });
+    const host = out[2];
+    const rm = 34, vm = Math.sqrt(host.m / rm);
+    out.push(mk({ kind: 'moon', name: 'Luna', m: 0.14, x: host.x + rm, y: host.y, vx: host.vx, vy: host.vy + vm }));
+    return out;
+  },
+  'Earth & Moon': () => {
+    const E = mk({ kind: 'planet', name: 'Terra', m: 2400, r: 20, col: '#38bdf8' });
+    const rm = 190, vm = Math.sqrt((2400 + 30) / rm);
+    const M = mk({ kind: 'moon', name: 'Luna', m: 30, x: rm, y: 0, vy: vm });
+    const rc = 56, vc = Math.sqrt(2400 / rc);
+    const C = mk({ kind: 'craft', name: 'Probe-1', m: 0.001, x: 0, y: -rc, vx: vc });
+    return [E, M, C];
+  },
+  'Binary star': () => {
+    const m = 3000, sep = 170, v = Math.sqrt(m / (2 * sep)) * 0.72;
+    const A = mk({ kind: 'star', name: 'Algol A', m, r: 20, x: -sep / 2, vy: -v });
+    const B = mk({ kind: 'star', name: 'Algol B', m, r: 20, x: sep / 2, vy: v, col: '#fda4af' });
+    const rp = 520, vp = Math.sqrt(2 * m / rp);
+    const P = mk({ kind: 'planet', name: 'Kepler-16b', m: 18, x: 0, y: -rp, vx: vp, col: '#a78bfa' });
+    return [A, B, P];
+  },
+  'Figure eight': () => {
+    const K = 900, Sc = 170, vf = Math.sqrt(K / Sc);
+    const p = [0.97000436, -0.24308753], v3 = [-0.93240737, -0.86473146];
+    const v1 = [-v3[0] / 2, -v3[1] / 2];
+    return [
+      mk({ kind: 'star', name: 'Chenciner', m: K, r: 11, col: '#fcd34d', x: p[0] * Sc, y: p[1] * Sc, vx: v1[0] * vf, vy: v1[1] * vf }),
+      mk({ kind: 'star', name: 'Montgomery', m: K, r: 11, col: '#7dd3fc', x: -p[0] * Sc, y: -p[1] * Sc, vx: v1[0] * vf, vy: v1[1] * vf }),
+      mk({ kind: 'star', name: 'Moore', m: K, r: 11, col: '#fb7185', x: 0, y: 0, vx: v3[0] * vf, vy: v3[1] * vf })
+    ];
+  },
+  'Trojan swarm': () => {
+    const out = [mk({ kind: 'star', name: 'Sol', m: 9000, r: 24 })];
+    const rj = 330, mj = 150, vj = Math.sqrt((9000 + mj) / rj);
+    out.push(mk({ kind: 'planet', name: 'Jove', m: mj, r: 15, col: '#fcd34d', x: rj, y: 0, vy: vj }));
+    for (let i = 0; i < 10; i++) {
+      const side = i < 5 ? 1 : -1;
+      const a = side * (Math.PI / 3) + (i % 5 - 2) * 0.07;
+      const rr = rj * (1 + (i % 5 - 2) * 0.012);
+      const v = Math.sqrt(9000 / rr);
+      out.push(mk({
+        kind: 'moon', name: (side > 0 ? 'L4-' : 'L5-') + (i % 5 + 1), m: 0.3, r: 3,
+        col: side > 0 ? '#34d399' : '#a78bfa',
+        x: Math.cos(a) * rr, y: Math.sin(a) * rr, vx: -Math.sin(a) * v, vy: Math.cos(a) * v
+      }));
+    }
+    return out;
+  },
+  'Pythagorean': () => {
+    const K = 600, Sc = 70;
+    return [
+      mk({ kind: 'star', name: 'Three', m: 3 * K, r: 14, col: '#7dd3fc', x: Sc, y: 3 * Sc }),
+      mk({ kind: 'star', name: 'Four', m: 4 * K, r: 16, col: '#fcd34d', x: -2 * Sc, y: -Sc }),
+      mk({ kind: 'star', name: 'Five', m: 5 * K, r: 18, col: '#fb7185', x: Sc, y: -Sc })
+    ];
+  },
+  'Slingshot': () => {
+    const out = [mk({ kind: 'star', name: 'Sol', m: 9000, r: 24 })];
+    const rp = 320, mp = 900, vp = Math.sqrt((9000 + mp) / rp);
+    out.push(mk({ kind: 'planet', name: 'Jove', m: mp, r: 17, col: '#fcd34d', x: rp, y: 0, vy: vp }));
+    out.push(mk({ kind: 'craft', name: 'Probe-1', m: 0.001, x: 150, y: -430, vx: 2.6, vy: 4.4 }));
+    return out;
+  }
+};
+function loadPreset(name) {
+  const f = PRESETS[name]; if (!f) return;
+  S.bodies = []; S.nextId = 1; S.nameI = 0; S.craftI = 1; S.t = 0; S.dvSpent = 0;
+  S.fx = []; S.hist = []; S.rows = []; S.E0 = null; S.L0 = null; S.Labs0 = 0;
+  node.on = false; node.bodyId = null;
+  S.bodies = f();
+  zeroMomentum();
+  S.lastPreset = name;
+  sel = S.bodies.length > 1 ? S.bodies[S.bodies.length - 1].id : (S.bodies[0] ? S.bodies[0].id : null);
+  view.centerId = sel;
+  view.rotA = S.bodies[0] ? S.bodies[0].id : null;
+  view.rotB = S.bodies[1] ? S.bodies[1].id : null;
+  fitAll();
+  refreshLists(); syncUI();
+}
+
+/* ================= rendering ================= */
+const cv = $('cv'), ctx = cv.getContext('2d');
+const fcv = document.createElement('canvas'), fctx = fcv.getContext('2d');
+const scv = document.createElement('canvas'), sctx = scv.getContext('2d');
+let fdata = null, fvals = null, stars = [], pendingPNG = false;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  stars = [];
+  let seed = 20261203;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < 260; i++) stars.push([rnd() * W, rnd() * H, rnd() * 1.4 + .2, rnd() * .5 + .12]);
+  scv.width = Math.max(1, Math.round(W)); scv.height = 56;
+}
+function bg() {
+  const g = ctx.createRadialGradient(W * .5, H * .45, 0, W * .5, H * .45, Math.max(W, H) * .78);
+  g.addColorStop(0, '#0a1020'); g.addColorStop(.55, '#070b14'); g.addColorStop(1, '#04060b');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#dbeafe';
+  for (const s of stars) { ctx.globalAlpha = s[3]; ctx.fillRect(s[0], s[1], s[2], s[2]); }
+  ctx.globalAlpha = 1;
+}
+const RAMP = [[6, 9, 20], [16, 46, 96], [12, 104, 120], [56, 170, 120], [214, 150, 48], [255, 246, 216]];
+function ramp(t) {
+  t = clamp(t >= 0 ? t : 0, 0, 1) * (RAMP.length - 1);
+  const i = Math.min(RAMP.length - 2, Math.floor(t)), f = t - i, a = RAMP[i], b = RAMP[i + 1];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+function drawField() {
+  const cw = Math.max(2, Math.ceil(W / 8)), ch = Math.max(2, Math.ceil(H / 8));
+  if (fcv.width !== cw || fcv.height !== ch) {
+    fcv.width = cw; fcv.height = ch;
+    fdata = fctx.createImageData(cw, ch);
+    fvals = new Float32Array(cw * ch);
+  }
+  if (S.frames % 4 === 0) {
+    let lo = Infinity, hi = -Infinity;
+    const rot = view.frame === 'rot' ? F.om : 0;
+    for (let j = 0; j < ch; j++) {
+      for (let i = 0; i < cw; i++) {
+        const w = screenToWorld(i * 8 + 4, j * 8 + 4);
+        let phi = 0;
+        for (const b of S.bodies) {
+          const dx = w[0] - b.x, dy = w[1] - b.y;
+          phi -= b.m / Math.sqrt(dx * dx + dy * dy + SOFT);
+        }
+        if (rot) { const dx = w[0] - F.ox, dy = w[1] - F.oy; phi -= 0.5 * rot * rot * (dx * dx + dy * dy); }
+        fvals[j * cw + i] = Math.log(-phi + 1);
+        const v = fvals[j * cw + i];
+        if (v < lo) lo = v; if (v > hi) hi = v;
+      }
+    }
+    const span = (hi - lo) || 1, px = fdata.data, N = 20;
+    for (let k = 0; k < fvals.length; k++) {
+      const ix = k % cw, iy = (k / cw) | 0;
+      const t = Math.pow(Math.max(0, (fvals[k] - lo) / span), 0.82);
+      // contour lines of constant potential, kept one cell wide by the local gradient
+      const l = fvals[ix > 0 ? k - 1 : k], r = fvals[ix < cw - 1 ? k + 1 : k];
+      const u = fvals[iy > 0 ? k - cw : k], d = fvals[iy < ch - 1 ? k + cw : k];
+      const grad = (Math.abs(r - l) + Math.abs(d - u)) * 0.5 / span;
+      const f = (t * N) % 1;
+      const dd = Math.min(f, 1 - f) / N, w = grad * 0.7;
+      const line = w > 1e-9 ? 48 * Math.max(0, 1 - dd / w) : 0;
+      const c = ramp(t);
+      px[k * 4] = clamp(c[0] + line, 0, 255);
+      px[k * 4 + 1] = clamp(c[1] + line * 1.1, 0, 255);
+      px[k * 4 + 2] = clamp(c[2] + line * 1.2, 0, 255);
+      px[k * 4 + 3] = 208;
+    }
+    fctx.putImageData(fdata, 0, 0);
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(fcv, 0, 0, W, H);
+}
+function drawGrid() {
+  const spacing = Math.pow(2, Math.round(Math.log2(90 / cam.z))) * cam.z;
+  ctx.strokeStyle = 'rgba(125,211,252,.08)'; ctx.lineWidth = 1;
+  const ox = (W / 2 - cam.x * cam.z) % spacing, oy = (H / 2 - cam.y * cam.z) % spacing;
+  ctx.beginPath();
+  for (let x = ox; x < W; x += spacing) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  for (let y = oy; y < H; y += spacing) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke();
+}
+function drawConics() {
+  const b = selBody(); if (!b) return;
+  const el = elements(b); if (!el || !el.closed || !isFinite(el.a) || el.e >= 1) return;
+  const ux = Math.cos(el.argp), uy = Math.sin(el.argp);
+  const cx = el.p.x - el.a * el.e * ux, cy = el.p.y - el.a * el.e * uy;
+  const bMin = el.a * Math.sqrt(Math.max(0, 1 - el.e * el.e));
+  ctx.save();
+  ctx.translate(sxOf(cx, cy), syOf(cx, cy));
+  ctx.rotate(el.argp - F.ang);
+  ctx.strokeStyle = 'rgba(167,139,250,.55)'; ctx.lineWidth = 1.2; ctx.setLineDash([5, 6]);
+  ctx.beginPath(); ctx.ellipse(0, 0, el.a * cam.z, bMin * cam.z, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+  ctx.setLineDash([]);
+  const px = el.p.x + el.peri * ux, py = el.p.y + el.peri * uy;
+  ctx.fillStyle = 'rgba(167,139,250,.9)';
+  ctx.beginPath(); ctx.arc(sxOf(px, py), syOf(px, py), 3, 0, 6.3); ctx.fill();
+}
+function drawTrails() {
+  if (!view.trail) return;
+  ctx.lineWidth = 1.3; ctx.lineJoin = 'round';
+  for (const b of S.bodies) {
+    const n = b.tx.length; if (n < 2) continue;
+    ctx.strokeStyle = b.col; ctx.globalAlpha = .34;
+    ctx.beginPath();
+    ctx.moveTo(sxOf(b.tx[0], b.ty[0]), syOf(b.tx[0], b.ty[0]));
+    for (let i = 1; i < n; i++) ctx.lineTo(sxOf(b.tx[i], b.ty[i]), syOf(b.tx[i], b.ty[i]));
+    ctx.stroke();
+    const m = Math.max(0, n - 60);
+    ctx.globalAlpha = .85; ctx.beginPath();
+    ctx.moveTo(sxOf(b.tx[m], b.ty[m]), syOf(b.tx[m], b.ty[m]));
+    for (let i = m + 1; i < n; i++) ctx.lineTo(sxOf(b.tx[i], b.ty[i]), syOf(b.tx[i], b.ty[i]));
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function strokePts(pts, col, dash) {
+  if (!pts || pts.length < 4) return;
+  ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.setLineDash(dash || []);
+  ctx.beginPath();
+  ctx.moveTo(sxOf(pts[0], pts[1]), syOf(pts[0], pts[1]));
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(sxOf(pts[i], pts[i + 1]), syOf(pts[i], pts[i + 1]));
+  ctx.stroke(); ctx.setLineDash([]);
+}
+function drawBodies() {
+  for (const b of S.bodies) {
+    const x = sxOf(b.x, b.y), y = syOf(b.x, b.y);
+    const rr = Math.max(b.kind === 'craft' ? 2.6 : 2, b.r * cam.z);
+    if (x < -180 || x > W + 180 || y < -180 || y > H + 180) continue;
+    const glow = b.kind === 'star' ? 5.2 : 2.4;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rr * glow);
+    g.addColorStop(0, b.col + 'cc'); g.addColorStop(.26, b.col + '55'); g.addColorStop(1, b.col + '00');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rr * glow, 0, 6.3); ctx.fill();
+    if (b.kind === 'craft') {
+      const vv = worldVelToView(b), a = Math.atan2(vv[1], vv[0]);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.fillStyle = b.col; ctx.beginPath();
+      ctx.moveTo(7, 0); ctx.lineTo(-5, 4.2); ctx.lineTo(-2.6, 0); ctx.lineTo(-5, -4.2); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = b.col; ctx.beginPath(); ctx.arc(x, y, rr, 0, 6.3); ctx.fill();
+      if (rr > 6) {
+        const sh = ctx.createRadialGradient(x - rr * .34, y - rr * .34, 0, x, y, rr);
+        sh.addColorStop(0, 'rgba(255,255,255,.4)'); sh.addColorStop(1, 'rgba(0,0,0,.34)');
+        ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(x, y, rr, 0, 6.3); ctx.fill();
+      }
+    }
+    if (b.fixed) {
+      ctx.strokeStyle = 'rgba(232,237,247,.55)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(x, y, rr + 5, 0, 6.3); ctx.stroke();
+    }
+    if (b.id === sel) {
+      ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, y, rr + 9, .4, 1.9); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, rr + 9, .4 + Math.PI, 1.9 + Math.PI); ctx.stroke();
+      const vv = worldVelToView(b), sp = Math.hypot(vv[0], vv[1]);
+      if (sp > .01) {
+        const L = clamp(sp * 9, 14, 90);
+        arrow(x, y, x + vv[0] / sp * L, y + vv[1] / sp * L, '#7dd3fc');
+      }
+    }
+    if (view.labels && rr > 2.4 && cam.z > .18) {
+      ctx.fillStyle = 'rgba(232,237,247,.8)';
+      ctx.font = '11px ui-monospace, Menlo, monospace';
+      ctx.fillText(b.name, x + rr + 7, y + 3.5);
+    }
+  }
+}
+function arrow(x0, y0, x1, y1, col) {
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - 9 * Math.cos(a - .38), y1 - 9 * Math.sin(a - .38));
+  ctx.lineTo(x1 - 9 * Math.cos(a + .38), y1 - 9 * Math.sin(a + .38));
+  ctx.closePath(); ctx.fill();
+}
+function drawFx() {
+  for (let i = S.fx.length - 1; i >= 0; i--) {
+    const f = S.fx[i];
+    f.r += 2.4; f.a -= .035;
+    if (f.a <= 0) { S.fx.splice(i, 1); continue; }
+    ctx.strokeStyle = 'rgba(251,191,36,' + f.a.toFixed(3) + ')'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sxOf(f.x, f.y), syOf(f.x, f.y), f.r * cam.z, 0, 6.3); ctx.stroke();
+  }
+}
+function drawScale() {
+  const target = 120;
+  const units = Math.pow(10, Math.round(Math.log10(target / cam.z)));
+  const px = units * cam.z;
+  const x = W - px - 22, y = H - 26;
+  ctx.strokeStyle = 'rgba(141,162,192,.7)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + px, y);
+  ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.moveTo(x + px, y - 4); ctx.lineTo(x + px, y + 4);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(141,162,192,.85)'; ctx.font = '10px ui-monospace, Menlo, monospace';
+  ctx.fillText(units + ' u', x + px / 2 - 14, y - 8);
+}
+function drawStamp() {
+  const el = selBody() ? elements(selBody()) : null;
+  ctx.fillStyle = 'rgba(5,7,13,.72)'; ctx.fillRect(0, H - 52, W, 52);
+  ctx.fillStyle = '#7dd3fc'; ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillText('TIDELOCK · ' + S.lastPreset, 18, H - 30);
+  ctx.fillStyle = 'rgba(141,162,192,.95)'; ctx.font = '11px ui-monospace, Menlo, monospace';
+  ctx.fillText(S.bodies.length + ' bodies · T+' + S.t.toFixed(1) + ' · frame: ' + view.frame +
+    (el ? ' · a=' + fmt(el.a, 1) + ' e=' + fmt(el.e, 3) : ''), 18, H - 13);
+}
+function draw() {
+  bg();
+  if (view.field) drawField();
+  if (view.grid) drawGrid();
+  if (view.conic) drawConics();
+  drawTrails();
+  if (view.pred && ghost) strokePts(ghost.pts, 'rgba(251,191,36,.75)', [4, 5]);
+  if (view.pred && ghost && ghost.burnPt) {
+    const bx = sxOf(ghost.burnPt[0], ghost.burnPt[1]), by = syOf(ghost.burnPt[0], ghost.burnPt[1]);
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(bx, by, 7, 0, 6.3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx - 10, by); ctx.lineTo(bx + 10, by);
+    ctx.moveTo(bx, by - 10); ctx.lineTo(bx, by + 10); ctx.stroke();
+  }
+  if (dragLaunch) {
+    strokePts(dragLaunch.path, 'rgba(255,255,255,.4)', [3, 4]);
+    const a = dragLaunch.scr0, b = dragLaunch.scr1;
+    arrow(a[0], a[1], b[0], b[1], '#fbbf24');
+    ctx.fillStyle = '#fbbf24'; ctx.font = '11px ui-monospace, Menlo, monospace';
+    ctx.fillText('v ' + dragLaunch.speed.toFixed(2), b[0] + 10, b[1] - 6);
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.beginPath(); ctx.arc(a[0], a[1], Math.max(3, radFor(massFromSlider(newBody.mass), newBody.kind) * cam.z), 0, 6.3); ctx.fill();
+  }
+  drawBodies();
+  drawFx();
+  drawScale();
+  if (pendingPNG) {
+    drawStamp();
+    pendingPNG = false;
+    cv.toBlob(bl => { if (bl && bl.size > 0) { dl(bl, 'tidelock-' + S.lastPreset.toLowerCase().replace(/\s+/g, '-') + '.png'); toast('PNG saved · ' + Math.round(bl.size / 1024) + ' KB'); } else toast('PNG export failed'); }, 'image/png');
+  }
+}
+
+/* ================= spark chart ================= */
+function drawSpark() {
+  const c = $('spark'), g = c.getContext('2d');
+  const w = c.width, h = c.height;
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(125,211,252,.16)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+  if (S.hist.length < 2) return;
+  let mx = 1e-9;
+  for (const p of S.hist) mx = Math.max(mx, Math.abs(p[0]), Math.abs(p[1]));
+  const sc = (h / 2 - 6) / mx;
+  const line = (k, col) => {
+    g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
+    S.hist.forEach((p, i) => {
+      const x = i / (S.hist.length - 1) * w, y = h / 2 - p[k] * sc;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.stroke();
+  };
+  line(0, '#7dd3fc'); line(1, '#34d399');
+  g.fillStyle = 'rgba(141,162,192,.9)'; g.font = '14px ui-monospace, Menlo, monospace';
+  g.fillText('±' + mx.toExponential(1), 8, 18);
+  g.fillStyle = '#7dd3fc'; g.fillText('energy', w - 150, 18);
+  g.fillStyle = '#34d399'; g.fillText('L', w - 44, 18);
+}
+
+/* ================= helpers ================= */
+let toastT = 0;
+function toast(msg) {
+  const el = $('toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 1900);
+}
+function dl(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 1200);
+}
+function hideHint() { const h = $('hint'); if (h && !h.classList.contains('gone')) h.classList.add('gone'); }
+function fitAll() {
+  if (!S.bodies.length) { cam.x = cam.y = 0; cam.z = 1; syncZoom(); return; }
+  F = frameState();
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const b of S.bodies) {
+    const vx = toViewX(b.x, b.y), vy = toViewY(b.x, b.y);
+    x0 = Math.min(x0, vx); x1 = Math.max(x1, vx); y0 = Math.min(y0, vy); y1 = Math.max(y1, vy);
+  }
+  cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2;
+  const ex = Math.max(x1 - x0, 60), ey = Math.max(y1 - y0, 60);
+  const vw = W || 900, vh = H || 600;
+  const sheet = innerWidth <= 820, open = !$('panel').classList.contains('hide');
+  const uw = open && !sheet ? vw - 330 : vw;
+  const uh = open && sheet ? vh * 0.48 : vh;
+  cam.z = clamp(Math.min(uw * .74 / ex, uh * .74 / ey), .04, 30);
+  cam.x += (vw - uw) / (2 * cam.z);
+  cam.y += (vh - uh) / (2 * cam.z);
+  syncZoom();
+}
+const syncZoom = () => { $('zoomS').value = clamp(Math.round(60 * Math.log2(cam.z)), -180, 180); $('zoomOut').textContent = cam.z.toFixed(2) + '×'; };
+
+/* ================= pointer input ================= */
+const ptrs = new Map();
+let panning = null, dragBody = null, pinch = null, moveN = 0, ghostDirty = true;
+const rectOf = () => cv.getBoundingClientRect();
+function hitTest(sx, sy) {
+  let best = null, bd = 1e9;
+  for (const b of S.bodies) {
+    const d = Math.hypot(sxOf(b.x, b.y) - sx, syOf(b.x, b.y) - sy);
+    const lim = Math.max(b.r * cam.z, 13) + 4;
+    if (d < lim && d < bd) { bd = d; best = b; }
+  }
+  return best;
+}
+function startLaunch(sx, sy) {
+  const w = screenToWorld(sx, sy);
+  dragLaunch = { wx: w[0], wy: w[1], scr0: [sx, sy], scr1: [sx, sy], speed: 0, path: null };
+}
+cv.addEventListener('pointerdown', e => {
+  try { cv.setPointerCapture(e.pointerId); } catch (err) { /* synthetic or already-released pointer */ }
+  const r = rectOf(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  ptrs.set(e.pointerId, [sx, sy]);
+  hideHint();
+  if (ptrs.size === 2) {
+    panning = dragBody = null; dragLaunch = null;
+    const a = [...ptrs.values()];
+    pinch = { d: Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) || 1, z: cam.z, cx: (a[0][0] + a[1][0]) / 2, cy: (a[0][1] + a[1][1]) / 2 };
+    return;
+  }
+  if (ptrs.size > 2) return;
+  const hit = hitTest(sx, sy);
+  if (tool === 'place' && !hit) { startLaunch(sx, sy); return; }
+  if (hit) {
+    sel = hit.id; if (view.frame === 'body') view.centerId = hit.id;
+    if (tool === 'select') dragBody = hit;
+    refreshLists(); syncUI();
+    if (tool === 'place') { startLaunch(sx, sy); return; }
+  }
+  if (!dragBody) panning = { sx, sy, cx: cam.x, cy: cam.y };
+}, { passive: true });
+cv.addEventListener('pointermove', e => {
+  const r = rectOf(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, [sx, sy]);
+  if (pinch && ptrs.size >= 2) {
+    const a = [...ptrs.values()];
+    const d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) || 1;
+    zoomAt(pinch.cx, pinch.cy, (pinch.z * d / pinch.d) / cam.z);
+    return;
+  }
+  if (dragLaunch) {
+    dragLaunch.scr1 = [sx, sy];
+    const dx = (sx - dragLaunch.scr0[0]) / cam.z, dy = (sy - dragLaunch.scr0[1]) / cam.z;
+    const vv = viewVelToWorld(dx / 40, dy / 40, dragLaunch.wx, dragLaunch.wy);
+    dragLaunch.vx = vv[0]; dragLaunch.vy = vv[1];
+    dragLaunch.speed = Math.hypot(dx, dy) / 40;
+    if ((moveN++ % 3) === 0) {
+      dragLaunch.path = (predict(-1, 760, {
+        m: massFromSlider(newBody.mass), x: dragLaunch.wx, y: dragLaunch.wy, vx: vv[0], vy: vv[1]
+      }) || {}).pts;
+    }
+    return;
+  }
+  if (dragBody) {
+    const w = screenToWorld(sx, sy);
+    dragBody.x = w[0]; dragBody.y = w[1];
+    dragBody.tx.length = 0; dragBody.ty.length = 0;
+    ghostDirty = true;
+    return;
+  }
+  if (panning) {
+    cam.x = panning.cx - (sx - panning.sx) / cam.z;
+    cam.y = panning.cy - (sy - panning.sy) / cam.z;
+  }
+}, { passive: true });
+function endPtr(e) {
+  if (dragLaunch && dragLaunch.vx !== undefined) {
+    const b = mk({ kind: newBody.kind, m: massFromSlider(newBody.mass), x: dragLaunch.wx, y: dragLaunch.wy, vx: dragLaunch.vx, vy: dragLaunch.vy });
+    S.bodies.push(b); sel = b.id; refreshLists(); syncUI();
+    toast(b.name + ' launched at v ' + dragLaunch.speed.toFixed(2));
+  } else if (dragLaunch) {
+    const b = mk({ kind: newBody.kind, m: massFromSlider(newBody.mass), x: dragLaunch.wx, y: dragLaunch.wy });
+    S.bodies.push(b); sel = b.id; refreshLists(); syncUI();
+  }
+  dragLaunch = null; dragBody = null; panning = null;
+  ptrs.delete(e.pointerId);
+  if (ptrs.size < 2) pinch = null;
+  ghostDirty = true;
+}
+cv.addEventListener('pointerup', endPtr, { passive: true });
+cv.addEventListener('pointercancel', endPtr, { passive: true });
+function zoomAt(sx, sy, factor) {
+  const bx = (sx - W / 2) / cam.z + cam.x, by = (sy - H / 2) / cam.z + cam.y;
+  cam.z = clamp(cam.z * factor, .04, 30);
+  cam.x = bx - (sx - W / 2) / cam.z; cam.y = by - (sy - H / 2) / cam.z;
+  syncZoom();
+}
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = rectOf();
+  zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0014));
+}, { passive: false });
+
+/* ================= UI wiring ================= */
+$('panelToggle').onclick = () => { $('panel').classList.toggle('hide'); fitAll(); };
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-tab]'); if (!b) return;
+  [...$('tabs').children].forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab));
+});
+function segWire(id, attr, fn) {
+  $(id).addEventListener('click', e => {
+    const b = e.target.closest('button[data-' + attr + ']'); if (!b) return;
+    [...$(id).children].forEach(x => x.classList.toggle('on', x === b));
+    fn(b.dataset[attr]);
+  });
+}
+segWire('toolSeg', 'tool', v => { tool = v; cv.style.cursor = v === 'pan' ? 'grab' : 'crosshair'; });
+segWire('kindSeg', 'kind', v => {
+  newBody.kind = v;
+  const m = v === 'star' ? 96 : v === 'planet' ? 46 : v === 'moon' ? 22 : 0;
+  newBody.mass = m; $('newMass').value = m; $('newMassOut').textContent = fmt(massFromSlider(m), 1);
+});
+segWire('frameSeg', 'frame', v => {
+  view.frame = v;
+  if (v === 'body' && !view.centerId) view.centerId = sel;
+  fitAll(); for (const b of S.bodies) { b.tx.length = 0; b.ty.length = 0; }
+});
+$('newMass').oninput = e => { newBody.mass = +e.target.value; $('newMassOut').textContent = fmt(massFromSlider(newBody.mass), 1); };
+$('addOrbit').onclick = () => {
+  let host = S.bodies[0], mm = 0;
+  for (const b of S.bodies) if (b.m > mm) { mm = b.m; host = b; }
+  if (!host) { S.bodies.push(mk({ kind: 'star', m: 9000 })); refreshLists(); return; }
+  let rmax = 120;
+  for (const b of S.bodies) if (b !== host) rmax = Math.max(rmax, Math.hypot(b.x - host.x, b.y - host.y));
+  const r = rmax * 1.45, a = Math.random() * 6.283;
+  const m = massFromSlider(newBody.mass), v = Math.sqrt((host.m + m) / r);
+  const b = mk({ kind: newBody.kind, m, x: host.x + Math.cos(a) * r, y: host.y + Math.sin(a) * r, vx: host.vx - Math.sin(a) * v, vy: host.vy + Math.cos(a) * v });
+  S.bodies.push(b); sel = b.id; refreshLists(); syncUI(); toast(b.name + ' on circular orbit, r=' + r.toFixed(0));
+};
+$('addRing').onclick = () => {
+  let host = S.bodies[0], mm = 0;
+  for (const b of S.bodies) if (b.m > mm) { mm = b.m; host = b; }
+  if (!host) return;
+  const r = 270, v = Math.sqrt(host.m / r);
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * 6.283;
+    S.bodies.push(mk({ kind: 'moon', m: 0.6, r: 3, col: PAL[i % PAL.length], x: host.x + Math.cos(a) * r, y: host.y + Math.sin(a) * r, vx: host.vx - Math.sin(a) * v, vy: host.vy + Math.cos(a) * v }));
+  }
+  refreshLists(); toast('12-body ring added');
+};
+$('clearAll').onclick = () => {
+  S.bodies = []; sel = null; S.fx = []; S.hist = []; S.E0 = null; S.L0 = null; S.t = 0;
+  refreshLists(); syncUI(); toast('space cleared — drag to launch');
+};
+$('btnMerge').onclick = e => { S.merge = !S.merge; e.target.textContent = 'Merge on contact: ' + (S.merge ? 'on' : 'off'); e.target.classList.toggle('on', S.merge); };
+$('selName').oninput = e => { const b = selBody(); if (b) { b.name = e.target.value.slice(0, 18) || b.name; refreshLists(); } };
+$('selMass').oninput = e => {
+  const b = selBody(); if (!b) return;
+  b.m = massFromSlider(+e.target.value); b.r = radFor(b.m, b.kind);
+  $('selMassOut').textContent = fmt(b.m, 1); $('selRad').value = Math.round(b.r); $('selRadOut').textContent = b.r.toFixed(1);
+  ghostDirty = true;
+};
+$('selRad').oninput = e => { const b = selBody(); if (b) { b.r = +e.target.value; $('selRadOut').textContent = b.r.toFixed(1); } };
+$('circ').onclick = () => {
+  const b = selBody(); if (!b) return;
+  const p = primaryOf(b); if (!p) return toast('nothing to orbit');
+  const dx = b.x - p.x, dy = b.y - p.y, r = Math.hypot(dx, dy) || 1;
+  const v = Math.sqrt((p.m + b.m) / r);
+  const sign = (dx * (b.vy - p.vy) - dy * (b.vx - p.vx)) >= 0 ? 1 : -1;
+  b.vx = p.vx - sign * dy / r * v; b.vy = p.vy + sign * dx / r * v;
+  b.tx.length = 0; b.ty.length = 0; ghostDirty = true;
+  toast('circularised around ' + p.name + ' · v=' + v.toFixed(2));
+};
+$('reverse').onclick = () => { const b = selBody(); if (b) { b.vx *= -1; b.vy *= -1; ghostDirty = true; } };
+$('anchor').onclick = e => { const b = selBody(); if (b) { b.fixed = !b.fixed; if (b.fixed) { b.vx = b.vy = 0; } e.target.classList.toggle('on', b.fixed); } };
+$('delBody').onclick = () => {
+  const b = selBody(); if (!b) return;
+  S.bodies.splice(S.bodies.indexOf(b), 1);
+  sel = S.bodies[0] ? S.bodies[0].id : null;
+  refreshLists(); syncUI(); toast(b.name + ' removed');
+};
+$('bodyList').addEventListener('click', e => {
+  const it = e.target.closest('.bitem'); if (!it) return;
+  sel = +it.dataset.id;
+  if (view.frame === 'body') view.centerId = sel;
+  refreshLists(); syncUI();
+});
+const nOut = (id, v, sgn) => { $(id).textContent = (sgn && v >= 0 ? '+' : '') + v.toFixed(2); };
+$('nodeT').oninput = e => { node.t = +e.target.value; $('nodeTOut').textContent = node.t.toFixed(1); ghostDirty = true; };
+$('nodePro').oninput = e => { node.pro = +e.target.value; nOut('nodeProOut', node.pro, 1); ghostDirty = true; };
+$('nodeRad').oninput = e => { node.rad = +e.target.value; nOut('nodeRadOut', node.rad, 1); ghostDirty = true; };
+$('armBurn').onclick = () => {
+  const b = selBody(); if (!b) return toast('select a body first');
+  node.on = true; node.bodyId = b.id; node.fireT = S.t + node.t;
+  ghostDirty = true; toast('burn armed: T+' + node.fireT.toFixed(1));
+};
+$('burnNow').onclick = () => {
+  const b = selBody(); if (!b) return toast('select a body first');
+  applyBurn(b, node.pro, node.rad); node.on = false; ghostDirty = true;
+  toast('Δv ' + Math.hypot(node.pro, node.rad).toFixed(2) + ' applied');
+};
+$('clearNode').onclick = () => { node.on = false; node.pro = node.rad = 0; $('nodePro').value = 0; $('nodeRad').value = 0; nOut('nodeProOut', 0, 1); nOut('nodeRadOut', 0, 1); ghostDirty = true; };
+$('predLen').oninput = e => { predSteps = +e.target.value; $('predLenOut').textContent = Math.round(predSteps * PRED_DT) + ' tu'; ghostDirty = true; };
+$('predToggle').onclick = e => { view.pred = !view.pred; e.target.textContent = 'Ghost path: ' + (view.pred ? 'on' : 'off'); e.target.classList.toggle('on', view.pred); ghostDirty = true; };
+const tog = (id, key, label) => {
+  $(id).onclick = e => { view[key] = !view[key]; e.target.classList.toggle('on', view[key]); if (label) e.target.textContent = label + (view[key] ? 'on' : 'off'); };
+};
+tog('fieldToggle', 'field'); tog('conicToggle', 'conic'); tog('labelToggle', 'labels'); tog('gridToggle', 'grid');
+$('trailLen').oninput = e => {
+  view.trail = +e.target.value; $('trailLenOut').textContent = view.trail;
+  for (const b of S.bodies) if (b.tx.length > view.trail) { b.tx.splice(0, b.tx.length - view.trail); b.ty.splice(0, b.ty.length - view.trail); }
+};
+$('zoomS').oninput = e => { cam.z = clamp(Math.pow(2, +e.target.value / 60), .04, 30); $('zoomOut').textContent = cam.z.toFixed(2) + '×'; };
+$('fitAll').onclick = fitAll;
+$('rotA').onchange = e => { view.rotA = +e.target.value; fitAll(); };
+$('rotB').onchange = e => { view.rotB = +e.target.value; fitAll(); };
+$('recToggle').onclick = e => { S.rec = !S.rec; e.target.textContent = 'Record: ' + (S.rec ? 'on' : 'off'); e.target.classList.toggle('on', S.rec); };
+$('recClear').onclick = () => { S.rows = []; toast('recorder cleared'); };
+$('expPNG').onclick = () => { pendingPNG = true; };
+$('expCSV').onclick = () => {
+  if (!S.rows.length) return toast('record something first');
+  const head = 't,id,name,kind,mass,x,y,vx,vy\n';
+  dl(new Blob([head + S.rows.join('\n')], { type: 'text/csv' }), 'tidelock-trajectories.csv');
+  toast(S.rows.length + ' rows exported');
+};
+$('expJSON').onclick = () => {
+  const o = {
+    app: 'Tidelock', version: 1, exported: new Date().toISOString(), system: S.lastPreset,
+    G: 1, softening: SOFT, t: +S.t.toFixed(3), frame: view.frame,
+    bodies: S.bodies.map(b => ({ name: b.name, kind: b.kind, m: +b.m.toFixed(4), r: +b.r.toFixed(2), x: +b.x.toFixed(3), y: +b.y.toFixed(3), vx: +b.vx.toFixed(5), vy: +b.vy.toFixed(5), fixed: b.fixed, colour: b.col }))
+  };
+  dl(new Blob([JSON.stringify(o, null, 2)], { type: 'application/json' }), 'tidelock-system.json');
+  toast('system JSON saved');
+};
+function enc() {
+  const parts = S.bodies.map(b => [b.kind[0], b.name.replace(/[~|&#]/g, ''), b.m.toFixed(3), b.r.toFixed(2), b.x.toFixed(2), b.y.toFixed(2), b.vx.toFixed(4), b.vy.toFixed(4), b.col.replace('#', ''), b.fixed ? 1 : 0].join('~'));
+  return 'b=' + encodeURIComponent(parts.join('|')) + '&f=' + view.frame + '&n=' + encodeURIComponent(S.lastPreset);
+}
+function dec(hash) {
+  try {
+    const q = new URLSearchParams(hash.replace(/^#/, ''));
+    const raw = q.get('b'); if (!raw) return false;
+    const kinds = { s: 'star', p: 'planet', m: 'moon', c: 'craft' };
+    const list = raw.split('|').map(s => {
+      const f = s.split('~');
+      return mk({ kind: kinds[f[0]] || 'planet', name: f[1] || undefined, m: +f[2], r: +f[3], x: +f[4], y: +f[5], vx: +f[6], vy: +f[7], col: /^[0-9a-f]{3,8}$/i.test(f[8] || '') ? '#' + f[8] : undefined, fixed: f[9] === '1' });
+    });
+    if (!list.length || list.some(b => !isFinite(b.m) || !isFinite(b.x) || !isFinite(b.vx))) return false;
+    S.bodies = list; S.t = 0; S.lastPreset = q.get('n') || 'shared system';
+    if (q.get('f')) view.frame = q.get('f');
+    sel = list[list.length - 1].id;
+    view.centerId = sel; view.rotA = list[0].id; view.rotB = list[1] ? list[1].id : null;
+    return true;
+  } catch (err) { return false; }
+}
+$('copyLink').onclick = async () => {
+  const url = location.href.split('#')[0] + '#' + enc();
+  try { await navigator.clipboard.writeText(url); toast('link copied (' + url.length + ' chars)'); }
+  catch (e) { location.hash = enc(); toast('link is in the address bar'); }
+};
+
+/* ================= lists, readouts, storage ================= */
+function refreshLists() {
+  const bl = $('bodyList');
+  bl.innerHTML = S.bodies.map(b =>
+    '<div class="bitem' + (b.id === sel ? ' on' : '') + '" data-id="' + b.id + '">' +
+    '<i class="dot" style="background:' + b.col + ';color:' + b.col + '"></i>' +
+    '<span class="nm">' + esc(b.name) + '</span><span class="mm">m ' + fmt(b.m, 1) + '</span></div>').join('')
+    || '<p class="note">Nothing out there yet. Switch to Launch and drag.</p>';
+  for (const id of ['rotA', 'rotB']) {
+    const s = $(id), want = id === 'rotA' ? view.rotA : view.rotB;
+    s.innerHTML = S.bodies.map(b => '<option value="' + b.id + '"' + (b.id === want ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('');
+  }
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function syncUI() {
+  const b = selBody();
+  $('selName').value = b ? b.name : '';
+  $('selMass').value = b ? sliderFromMass(b.m) : 50;
+  $('selMassOut').textContent = b ? fmt(b.m, 1) : '—';
+  $('selRad').value = b ? clamp(Math.round(b.r), 2, 60) : 8;
+  $('selRadOut').textContent = b ? b.r.toFixed(1) : '—';
+  $('anchor').classList.toggle('on', !!(b && b.fixed));
+  $('flightNote').textContent = b ? 'Planning for ' + b.name + '. Prograde adds speed along its path; radial pushes away from ' + (primaryOf(b) ? primaryOf(b).name : 'the primary') + '.' : 'Select a body to plan a burn.';
+  $('warpLbl').textContent = S.warp.toFixed(2).replace(/\.00$/, '.0') + '×';
+  $('btnPause').textContent = S.paused ? '▶' : '❚❚';
+  $('btnPause').classList.toggle('hot', S.paused);
+  [...$('frameSeg').children].forEach(x => x.classList.toggle('on', x.dataset.frame === view.frame));
+  [...$('toolSeg').children].forEach(x => x.classList.toggle('on', x.dataset.tool === tool));
+}
+function updateReadouts() {
+  const b = selBody(), el = b ? elements(b) : null;
+  const inv = invariants(S.bodies);
+  if (S.E0 === null && isFinite(inv.E) && inv.E !== 0) { S.E0 = inv.E; S.L0 = inv.L; S.Labs0 = inv.Labs; }
+  const dE = S.E0 ? (inv.E - S.E0) / Math.abs(S.E0) : 0;
+  const Lden = Math.max(Math.abs(S.L0 || 0), (S.Labs0 || 0) * 0.02, 1e-9);
+  const dL = S.L0 === null ? 0 : (inv.L - S.L0) / Lden;
+  S.hist.push([dE, dL]); if (S.hist.length > 260) S.hist.shift();
+  $('hud').innerHTML =
+    '<span class="chip">' + S.bodies.length + ' bodies</span>' +
+    '<span class="chip opt">frame <b>' + (view.frame === 'rot' ? 'co-rotating' : view.frame === 'body' ? 'follow' : 'barycentre') + '</b></span>' +
+    (el ? '<span class="chip k">' + esc(b.name) + ' · a <b>' + fmt(el.a, 0) + '</b> e <b>' + fmt(el.e, 3) + '</b></span>' +
+      '<span class="chip opt">peri <b>' + fmt(el.peri, 0) + '</b> apo <b>' + fmt(el.apo, 0) + '</b></span>' +
+      '<span class="chip opt">T <b>' + fmt(el.T, 0) + '</b> v <b>' + fmt(el.v, 2) + '</b></span>' : '') +
+    (Math.abs(dE) > 0.02 ? '<span class="chip" style="color:#fb7185">ΔE ' + (dE * 100).toFixed(1) + '%</span>' : '');
+  $('clock').textContent = 'T+' + S.t.toFixed(1);
+  if (b && el) {
+    const vv = worldVelToView(b);
+    $('selKV').innerHTML = kv([
+      ['primary', esc(el.p.name)], ['distance', fmt(el.r, 1)], ['speed (frame)', fmt(Math.hypot(vv[0], vv[1]), 2)],
+      ['semi-major a', fmt(el.a, 1)], ['eccentricity', fmt(el.e, 4)],
+      ['periapsis', fmt(el.peri, 1)], ['apoapsis', fmt(el.apo, 1)],
+      ['period', fmt(el.T, 1)], ['orbit', el.closed ? (el.e < 0.02 ? 'near-circular' : 'elliptical') : (el.e > 1.02 ? 'hyperbolic — escaping' : 'parabolic')]
+    ]);
+    $('flightKV').innerHTML = kv([
+      ['burn armed', node.on && node.bodyId === b.id ? 'T+' + node.fireT.toFixed(1) + ' (in ' + Math.max(0, node.fireT - S.t).toFixed(1) + ')' : 'no'],
+      ['Δv planned', Math.hypot(node.pro, node.rad).toFixed(2)], ['Δv spent', S.dvSpent.toFixed(2)],
+      ['predicted apo', ghost ? fmt(ghost.apo, 1) : '—'], ['predicted peri', ghost ? fmt(ghost.peri, 1) : '—']
+    ]);
+  } else {
+    $('selKV').innerHTML = '<span>no body selected</span><span>—</span>';
+    $('flightKV').innerHTML = '';
+  }
+  $('consKV').innerHTML = kv([
+    ['kinetic', fmt(inv.ke, 1)], ['potential', fmt(inv.pe, 1)], ['total E', fmt(inv.E, 1)],
+    ['energy drift', (dE * 100).toFixed(4) + ' %'], ['angular mom.', fmt(inv.L, 1)], ['L drift', (dL * 100).toFixed(4) + ' %']
+  ]);
+  $('recKV').innerHTML = kv([['rows', String(S.rows.length)], ['sampling', 'every 8 frames'], ['bodies logged', String(S.bodies.length)]]);
+  drawSpark();
+}
+const kv = pairs => pairs.map(p => '<span>' + p[0] + '</span><span>' + p[1] + '</span>').join('');
+
+const LS = 'tidelock.v1';
+function store() {
+  try {
+    const o = {
+      set: { frame: view.frame, trail: view.trail, field: view.field, conic: view.conic, labels: view.labels, grid: view.grid, warp: S.warp, merge: S.merge },
+      auto: { n: S.lastPreset, b: enc() }, slots: slots
+    };
+    localStorage.setItem(LS, JSON.stringify(o));
+  } catch (e) { }
+}
+let slots = { 1: null, 2: null, 3: null };
+function restore() {
+  try {
+    const o = JSON.parse(localStorage.getItem(LS) || 'null');
+    if (!o) return null;
+    if (o.slots) slots = o.slots;
+    if (o.set) {
+      const s = o.set;
+      if (s.frame) view.frame = s.frame;
+      if (typeof s.trail === 'number') view.trail = s.trail;
+      ['field', 'conic', 'labels', 'grid', 'merge'].forEach(k => { if (typeof s[k] === 'boolean') { if (k === 'merge') S.merge = s[k]; else view[k] = s[k]; } });
+      if (s.warp) S.warp = s.warp;
+    }
+    return o.auto || null;
+  } catch (e) { return null; }
+}
+function renderSlots() {
+  $('slotList').innerHTML = [1, 2, 3].map(i => {
+    const s = slots[i];
+    return '<button class="btn' + (s ? ' on' : '') + '" data-slot="' + i + '" data-act="' + (s ? 'load' : 'save') + '">' +
+      (s ? esc(s.n) + '<br><small style="color:var(--dim)">slot ' + i + ' · tap to load</small>' : 'Slot ' + i + '<br><small style="color:var(--dim)">tap to save</small>') + '</button>';
+  }).join('') + '<button class="btn full" data-act="saveall">Save current to next free slot</button>';
+}
+$('slotList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'save' || act === 'saveall') {
+    let i = +b.dataset.slot || [1, 2, 3].find(k => !slots[k]) || 1;
+    slots[i] = { n: S.lastPreset, b: enc() };
+    store(); renderSlots(); toast('saved to slot ' + i);
+  } else if (act === 'load') {
+    const s = slots[+b.dataset.slot];
+    if (s && dec('#' + s.b)) { S.lastPreset = s.n; S.hist = []; S.E0 = null; fitAll(); refreshLists(); syncUI(); toast('loaded ' + s.n); }
+  }
+});
+
+/* ================= keyboard ================= */
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); S.paused = !S.paused; syncUI(); }
+  else if (k === '[') { S.warp = WARPS[Math.max(0, WARPS.indexOf(S.warp) - 1)] || WARPS[0]; syncUI(); }
+  else if (k === ']') { S.warp = WARPS[Math.min(WARPS.length - 1, WARPS.indexOf(S.warp) + 1)]; syncUI(); }
+  else if (k === 'f') { view.field = !view.field; $('fieldToggle').classList.toggle('on', view.field); }
+  else if (k === 'l') { view.labels = !view.labels; $('labelToggle').classList.toggle('on', view.labels); }
+  else if (k === 'g') { view.grid = !view.grid; $('gridToggle').classList.toggle('on', view.grid); }
+  else if (k === 'c') $('circ').click();
+  else if (k === 'escape') { sel = null; refreshLists(); syncUI(); }
+  else if (k === 'delete' || k === 'backspace') { if (selBody()) { e.preventDefault(); $('delBody').click(); } }
+  else if (k === 'a') fitAll();
+  else if (k === 'p') { $('panel').classList.toggle('hide'); }
+});
+$('btnPause').onclick = () => { S.paused = !S.paused; syncUI(); };
+$('btnSlower').onclick = () => { S.warp = WARPS[Math.max(0, WARPS.indexOf(S.warp) - 1)] || WARPS[0]; syncUI(); };
+$('btnFaster').onclick = () => { S.warp = WARPS[Math.min(WARPS.length - 1, WARPS.indexOf(S.warp) + 1)]; syncUI(); };
+$('btnStep').onclick = () => { for (let i = 0; i < 30; i++) { step(S.bodies, DT, AX, AY); S.t += DT; } pushTrails(); ghostDirty = true; };
+
+/* ================= loop ================= */
+function pushTrails() {
+  if (!view.trail) return;
+  for (const b of S.bodies) {
+    b.tx.push(b.x); b.ty.push(b.y);
+    if (b.tx.length > view.trail) { b.tx.shift(); b.ty.shift(); }
+  }
+}
+function checkBurn() {
+  if (!node.on) return;
+  const b = byId(node.bodyId);
+  if (!b) { node.on = false; return; }
+  if (S.t >= node.fireT) {
+    applyBurn(b, node.pro, node.rad);
+    node.on = false; ghostDirty = true;
+    toast('burn executed · Δv ' + Math.hypot(node.pro, node.rad).toFixed(2));
+  }
+}
+function recomputeGhost() {
+  const b = selBody();
+  if (!view.pred || !b) { ghost = null; return; }
+  const idx = S.bodies.indexOf(b);
+  const r = predict(idx, predSteps, null);
+  if (!r) { ghost = null; return; }
+  const el = elements(b);
+  ghost = { pts: r.pts, burnPt: r.burnPt, apo: el ? el.apo : NaN, peri: el ? el.peri : NaN };
+  ghostDirty = false;
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  S.frames++;
+  if (!S.paused && S.bodies.length) {
+    const want = RATE * S.warp * dt / DT + S.acc;
+    let n = Math.floor(want); S.acc = want - n;
+    n = Math.min(n, 700);
+    for (let i = 0; i < n; i++) { step(S.bodies, DT, AX, AY); S.t += DT; checkBurn(); }
+    if (n) {
+      if (S.merge) doMerges();
+      pushTrails();
+      if (S.rec && S.frames % 8 === 0 && S.rows.length < 24000) {
+        for (const b of S.bodies) S.rows.push([S.t.toFixed(2), b.id, '"' + b.name + '"', b.kind, b.m.toFixed(3), b.x.toFixed(2), b.y.toFixed(2), b.vx.toFixed(4), b.vy.toFixed(4)].join(','));
+      }
+    }
+  }
+  F = frameState();
+  draw();
+  if (S.frames % 12 === 0) updateReadouts();
+  if (view.pred && (ghostDirty || S.frames % 15 === 0)) recomputeGhost();
+  if (S.frames % 900 === 0) store();
+  requestAnimationFrame(frame);
+}
+
+/* ================= boot ================= */
+function boot() {
+  $('presetList').innerHTML = Object.keys(PRESETS).map(k =>
+    '<button class="btn" data-p="' + k + '">' + k + '<small>' + ({
+      'Inner system': 'star, four worlds, one moon', 'Earth & Moon': 'a craft to fly',
+      'Binary star': 'circumbinary orbit', 'Figure eight': 'the 1993 three-body solution',
+      'Trojan swarm': 'L4 / L5 libration', 'Pythagorean': '3-4-5, famously chaotic',
+      'Slingshot': 'gravity assist setup'
+    }[k] || '') + '</small></button>').join('');
+  $('presetList').addEventListener('click', e => {
+    const b = e.target.closest('button[data-p]'); if (!b) return;
+    loadPreset(b.dataset.p); toast(b.dataset.p + ' loaded');
+  });
+  renderSlots();
+  const auto = restore();
+  resize();
+  let loaded = false;
+  if (location.hash.length > 4) loaded = dec(location.hash);
+  if (!loaded && auto && auto.b) { loaded = dec('#' + auto.b); if (loaded) S.lastPreset = auto.n || 'last session'; }
+  if (!loaded) loadPreset('Inner system'); else { fitAll(); refreshLists(); }
+  $('trailLen').value = view.trail; $('trailLenOut').textContent = view.trail;
+  $('fieldToggle').classList.toggle('on', view.field);
+  $('conicToggle').classList.toggle('on', view.conic);
+  $('labelToggle').classList.toggle('on', view.labels);
+  $('gridToggle').classList.toggle('on', view.grid);
+  $('btnMerge').textContent = 'Merge on contact: ' + (S.merge ? 'on' : 'off');
+  $('btnMerge').classList.toggle('on', S.merge);
+  $('newMassOut').textContent = fmt(massFromSlider(newBody.mass), 1);
+  $('predLenOut').textContent = Math.round(predSteps * PRED_DT) + ' tu';
+  $('nodeTOut').textContent = node.t.toFixed(1);
+  refreshLists(); syncUI(); updateReadouts();
+  setTimeout(hideHint, 9000);
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', () => { resize(); });
+addEventListener('beforeunload', store);
+boot();
+})();
+</script>
+</body>
+</html>
