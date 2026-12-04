@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Go Through the Card, Not Past It</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#06090e; --pane:#0d131c; --line:#1b2534; --tx:#e7eefb; --mut:#8a99b0; --dim:#5a6679;
+  --ac:#38bdf8;
+  --dur:620ms; --ease:cubic-bezier(.22,1,.36,1);
+}
+html,body{height:100%}
+body{
+  background:radial-gradient(1100px 620px at 14% -8%,#0f2440 0,transparent 62%),var(--bg);
+  color:var(--tx);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  min-height:100dvh;overflow-x:hidden
+}
+a{color:inherit}
+.back-link{
+  position:fixed;left:14px;top:14px;z-index:200;text-decoration:none;
+  background:rgba(13,19,28,.8);border:1px solid var(--line);backdrop-filter:blur(10px);
+  border-radius:999px;padding:7px 14px;font-size:12.5px;color:var(--tx);transition:border-color .2s,transform .2s
+}
+.back-link:hover{border-color:#3a5675;transform:translateX(-2px)}
+.wrap{max-width:1080px;margin:0 auto;padding:78px 18px 110px}
+@media (min-width:1061px){.wrap{padding-right:260px;max-width:1340px}}
+h1{font-size:clamp(23px,5vw,34px);font-weight:700;letter-spacing:-.02em;line-height:1.14}
+h1 em{font-style:normal;color:var(--ac)}
+.lede{color:var(--mut);max-width:64ch;margin-top:10px;font-size:14.5px}
+code{background:#101a26;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12.5px;color:#bfe4ff}
+.note{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.tag{border:1px solid var(--line);border-radius:999px;padding:3px 9px;color:var(--mut)}
+
+/* ---------- the grid you leave behind ---------- */
+.stage{transform-origin:50% 38%;transition:transform var(--dur) var(--ease),filter var(--dur) var(--ease),opacity var(--dur) var(--ease)}
+body[data-open] .stage{transform:scale(.93);filter:brightness(.42) saturate(.7);opacity:.85}
+.grid{margin-top:28px;display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.card{
+  position:relative;border:0;padding:0;cursor:pointer;border-radius:18px;overflow:hidden;
+  aspect-ratio:4/5;display:block;background:#0b1118;box-shadow:0 12px 30px rgba(0,0,0,.45);
+  transition:transform .3s var(--ease),box-shadow .3s var(--ease)
+}
+.card:hover{transform:translateY(-4px)}
+.card:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.art{position:absolute;inset:0}
+.cap{
+  position:absolute;left:0;right:0;bottom:0;padding:30px 13px 12px;text-align:left;
+  background:linear-gradient(transparent,rgba(4,7,12,.9));font-size:13px;font-weight:650;color:#eef5ff
+}
+.cap small{display:block;font-weight:400;color:#9db0c8;font-size:10.5px;letter-spacing:.08em;
+  text-transform:uppercase;margin-top:2px}
+
+/* ============================================================
+   The portal: a fixed layer clipped to a circle that starts at
+   zero radius on the card you pressed and grows past the far
+   corner. clip-path interpolates natively, so one transition
+   does the whole thing on the compositor.
+   ============================================================ */
+.portal{
+  position:fixed;inset:0;z-index:120;visibility:hidden;
+  clip-path:circle(0px at var(--x) var(--y));
+  transition:clip-path var(--dur) var(--ease), visibility 0s linear var(--dur);
+  will-change:clip-path
+}
+.portal[data-shape=inset]{clip-path:inset(var(--i1) var(--i2) var(--i3) var(--i4) round 26px)}
+body[data-open] .portal{visibility:visible;transition:clip-path var(--dur) var(--ease), visibility 0s}
+body[data-open] .portal:not([data-shape=inset]){clip-path:circle(var(--r) at var(--x) var(--y))}
+body[data-open] .portal[data-shape=inset]{clip-path:inset(0px 0px 0px 0px round 0px)}
+
+.portal .bg{position:absolute;inset:0}
+.portal .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(4,7,12,.18),rgba(4,7,12,.86))}
+.portal .inner{
+  position:absolute;inset:0;display:grid;align-content:end;gap:10px;padding:clamp(22px,5vw,64px);
+  transform:scale(1.14);opacity:0;
+  transition:transform var(--dur) var(--ease),opacity calc(var(--dur)*.7) ease
+}
+body[data-open] .portal .inner{transform:none;opacity:1}
+.portal h2{font-size:clamp(26px,6vw,56px);font-weight:750;letter-spacing:-.03em;line-height:1.02;max-width:16ch}
+.portal p{color:#cfe0f2;max-width:54ch;font-size:15px}
+.portal .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.portal .meta span{border:1px solid rgba(255,255,255,.26);border-radius:999px;padding:3px 10px;
+  font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#e8f3ff}
+.pclose{
+  position:absolute;right:16px;top:16px;z-index:3;border:1px solid rgba(255,255,255,.3);
+  background:rgba(8,12,18,.5);backdrop-filter:blur(8px);color:#fff;border-radius:999px;
+  padding:8px 15px;font:inherit;font-size:12.5px;cursor:pointer
+}
+.pclose:hover{background:rgba(8,12,18,.78)}
+
+/* the debug ring traces the mask the browser is actually using */
+.ring{
+  position:fixed;z-index:190;border:1.5px dashed rgba(56,189,248,.85);border-radius:50%;
+  pointer-events:none;opacity:0;transition:opacity .2s
+}
+body[data-ring][data-open] .ring{opacity:1}
+
+.panel{
+  position:fixed;right:14px;top:14px;z-index:200;width:218px;
+  background:rgba(13,19,28,.86);border:1px solid var(--line);backdrop-filter:blur(12px);
+  border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:9px
+}
+.panel h3{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.panel label{display:grid;grid-template-columns:1fr auto;font-size:11.5px;color:var(--mut);gap:2px 8px}
+.panel label b{color:var(--tx);font-variant-numeric:tabular-nums}
+.panel input[type=range]{grid-column:1/-1;-webkit-appearance:none;appearance:none;height:18px;background:none}
+.panel input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:3px;background:#22304a}
+.panel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;
+  border-radius:50%;background:var(--ac);border:2px solid #061018}
+.panel input[type=range]::-moz-range-track{height:3px;border-radius:3px;background:#22304a}
+.panel input[type=range]::-moz-range-thumb{width:11px;height:11px;border:2px solid #061018;border-radius:50%;background:var(--ac)}
+.panel select{width:100%;background:#0a111b;border:1px solid var(--line);color:var(--tx);
+  border-radius:8px;padding:5px 7px;font:inherit;font-size:11.5px}
+.sw{display:flex;gap:5px}
+.sw button{flex:1;border:1px solid var(--line);background:#0a111b;color:var(--mut);border-radius:8px;
+  padding:5px 4px;font:inherit;font-size:11px;cursor:pointer}
+.sw button[aria-pressed=true]{border-color:#2a6f8f;background:#0e3b4c;color:#d6f3ff}
+@media (max-width:1060px){.panel{position:static;width:auto;margin-top:20px;backdrop-filter:none}}
+footer{
+  position:fixed;left:0;right:0;bottom:0;padding:9px 16px;text-align:center;font-size:11px;
+  color:var(--dim);background:linear-gradient(transparent,rgba(6,9,14,.94));pointer-events:none;z-index:210
+}
+footer a{pointer-events:auto;color:#7d93ad}
+@media (prefers-reduced-motion:reduce){
+  :root{--dur:1ms}
+  .card{transition:none}
+}
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+
+<div class="panel">
+  <h3>Portal</h3>
+  <label>Duration <b id="vd">620ms</b><input type="range" id="sd" min="160" max="1600" step="20" value="620"></label>
+  <label>Curve</label>
+  <select id="se">
+    <option value="cubic-bezier(.22,1,.36,1)">ease-out-quint</option>
+    <option value="cubic-bezier(.83,0,.17,1)">ease-in-out-circ</option>
+    <option value="cubic-bezier(.34,1.4,.64,1)">overshoot</option>
+    <option value="linear">linear</option>
+  </select>
+  <h3>Mask shape</h3>
+  <div class="sw">
+    <button data-sh="circle" aria-pressed="true">circle</button>
+    <button data-sh="inset" aria-pressed="false">box</button>
+  </div>
+  <h3>Debug</h3>
+  <div class="sw"><button id="bRing" aria-pressed="false">trace the mask</button></div>
+  <div style="font-size:11px;color:var(--dim);line-height:1.45" id="sup">Press a card.</div>
+</div>
+
+<div class="wrap">
+  <div class="stage">
+    <h1>Go <em>through</em> the card, not past it</h1>
+    <p class="lede">A portal transition keeps the thing you pressed as the origin of the next screen.
+      The destination is a fixed layer clipped to <code>circle(0 at x y)</code> centred on the card;
+      opening animates the radius past the furthest viewport corner while the layer's own content
+      scales down from 1.14. Two properties, one transition, no element is ever cloned or measured
+      into place.</p>
+    <div class="note">
+      <span class="tag">6 portals · each remembers its own origin</span>
+      <span class="tag" id="rTag">—</span>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+</div>
+
+<div class="portal" id="portal" aria-hidden="true">
+  <div class="bg" id="pbg"></div>
+  <div class="veil"></div>
+  <button class="pclose" id="pclose">Close ✕</button>
+  <div class="inner">
+    <div class="meta" id="pmeta"></div>
+    <h2 id="ptitle"></h2>
+    <p id="pbody"></p>
+  </div>
+</div>
+<div class="ring" id="ring"></div>
+
+<footer>Inspired by <a href="https://github.com/matinmonshizadeh/animation-handbook" target="_blank" rel="noopener">matinmonshizadeh/animation-handbook</a> · UI Spotlight Day 177 · Drop #1</footer>
+
+<script>
+"use strict";
+const ART = [
+  {t:'Ferrograph', s:'cyan drift', g:'conic-gradient(from 210deg at 32% 28%,#0ea5e9,#6366f1 38%,#0b1220 62%,#22d3ee 100%)',
+   b:'A magnetic tape machine rebuilt as a scrubbing interface: the reel is the timeline and the timeline is the reel.'},
+  {t:'Saltflat', s:'warm haze', g:'radial-gradient(120% 90% at 20% 12%,#fbbf24 0,#f97316 38%,#7c2d12 70%,#180b06 100%)',
+   b:'Heat shimmer rendered as a displacement pass, so the horizon never quite settles while you read it.'},
+  {t:'Understory', s:'moss layers', g:'linear-gradient(155deg,#052e1a 0,#10b981 44%,#a7f3d0 62%,#064e3b 86%)',
+   b:'Six depth planes drifting at different rates — the forest floor moves slowest, the canopy fastest.'},
+  {t:'Rose Window', s:'stained', g:'conic-gradient(from 0deg at 50% 50%,#f43f5e,#a855f7,#3b82f6,#22d3ee,#f43f5e)',
+   b:'Radial symmetry generated from one wedge, mirrored twelve ways and lit from behind.'},
+  {t:'Pumice', s:'grey weight', g:'linear-gradient(200deg,#e2e8f0 0,#64748b 42%,#1e293b 78%,#0f172a 100%)',
+   b:'A study in how little colour an interface needs when the value structure is doing the work.'},
+  {t:'Nightshift', s:'deep violet', g:'radial-gradient(90% 120% at 78% 88%,#a78bfa 0,#4c1d95 44%,#140b2b 100%)',
+   b:'The palette a product earns after midnight, when every surface is a light source of its own.'}
+];
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const portal = document.getElementById('portal');
+const ring = document.getElementById('ring');
+const grid = document.getElementById('grid');
+let openIdx = -1, lastCard = null, shape = 'circle';
+
+ART.forEach((a,i)=>{
+  const b = document.createElement('button');
+  b.className='card'; b.type='button'; b.setAttribute('aria-label','Open '+a.t);
+  const art=document.createElement('div'); art.className='art'; art.style.background=a.g;
+  const cap=document.createElement('div'); cap.className='cap'; cap.textContent=a.t;
+  const sm=document.createElement('small'); sm.textContent=a.s; cap.appendChild(sm);
+  b.append(art,cap);
+  b.addEventListener('click', e=>open(i, b, e));
+  grid.appendChild(b);
+});
+
+function cornerRadius(x,y){
+  const w=innerWidth, h=innerHeight;
+  return Math.max(Math.hypot(x,y), Math.hypot(w-x,y), Math.hypot(x,h-y), Math.hypot(w-x,h-y));
+}
+function open(i, card, ev){
+  const a = ART[i];
+  const r = card.getBoundingClientRect();
+  // the origin is where you actually pressed, falling back to the card's middle
+  const x = (ev && ev.clientX) ? ev.clientX : r.left + r.width/2;
+  const y = (ev && ev.clientY) ? ev.clientY : r.top + r.height/2;
+  const R = cornerRadius(x,y);
+  portal.style.setProperty('--x', x+'px');
+  portal.style.setProperty('--y', y+'px');
+  portal.style.setProperty('--r', Math.ceil(R)+'px');
+  portal.style.setProperty('--i1', Math.max(0,r.top)+'px');
+  portal.style.setProperty('--i2', Math.max(0,innerWidth-r.right)+'px');
+  portal.style.setProperty('--i3', Math.max(0,innerHeight-r.bottom)+'px');
+  portal.style.setProperty('--i4', Math.max(0,r.left)+'px');
+  portal.dataset.shape = shape;
+  document.getElementById('pbg').style.background = a.g;
+  document.getElementById('ptitle').textContent = a.t;
+  document.getElementById('pbody').textContent = a.b;
+  const meta=document.getElementById('pmeta'); meta.textContent='';
+  [a.s, 'portal #'+(i+1), Math.round(R)+'px radius'].forEach(t=>{
+    const s=document.createElement('span'); s.textContent=t; meta.appendChild(s);
+  });
+  ring.style.left=(x-R)+'px'; ring.style.top=(y-R)+'px';
+  ring.style.width=ring.style.height=(R*2)+'px';
+  openIdx=i; lastCard=card;
+  portal.setAttribute('aria-hidden','false');
+  // one frame at radius zero so the transition has something to run from
+  requestAnimationFrame(()=>{ document.body.setAttribute('data-open',''); });
+  document.getElementById('sup').textContent =
+    'origin '+Math.round(x)+', '+Math.round(y)+' · radius '+Math.round(R)+'px';
+  document.getElementById('rTag').textContent = REDUCED ? 'reduced motion: transitions cut to 1ms' : 'portal open';
+}
+function close(){
+  if(openIdx<0) return;
+  document.body.removeAttribute('data-open');
+  portal.setAttribute('aria-hidden','true');
+  if(lastCard) lastCard.focus({preventScroll:true});
+  openIdx=-1;
+  document.getElementById('rTag').textContent = 'closed';
+}
+document.getElementById('pclose').addEventListener('click', close);
+portal.addEventListener('click', e=>{ if(e.target===portal || e.target.classList.contains('veil')) close(); });
+addEventListener('keydown', e=>{ if(e.key==='Escape') close(); });
+
+const sd=document.getElementById('sd'), se=document.getElementById('se');
+sd.addEventListener('input',()=>{
+  document.documentElement.style.setProperty('--dur', sd.value+'ms');
+  document.getElementById('vd').textContent = sd.value+'ms';
+});
+se.addEventListener('change',()=>document.documentElement.style.setProperty('--ease', se.value));
+document.querySelectorAll('.sw button[data-sh]').forEach(b=>{
+  b.addEventListener('click',()=>{
+    shape=b.dataset.sh;
+    document.querySelectorAll('.sw button[data-sh]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+    if(openIdx>=0){ portal.dataset.shape=shape; }
+  });
+});
+const bRing=document.getElementById('bRing');
+bRing.addEventListener('click',()=>{
+  const on = !document.body.hasAttribute('data-ring');
+  on ? document.body.setAttribute('data-ring','') : document.body.removeAttribute('data-ring');
+  bRing.setAttribute('aria-pressed', String(on));
+});
+document.getElementById('rTag').textContent = REDUCED ? 'reduced motion: transitions cut to 1ms' : 'ready';
+</script>
+</body>
+</html>

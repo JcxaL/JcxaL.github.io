@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>One Dot Carries the State</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#0b0905; --pane:#161107; --line:#2e2412; --tx:#fdf4e3; --mut:#b5a289; --dim:#7d6e58;
+  --ac:#fbbf24; --ok:#4ade80; --no:#fb7185;
+  --spd:1; --spring:cubic-bezier(.34,1.56,.64,1);
+}
+html,body{height:100%}
+body{
+  background:radial-gradient(1000px 620px at 78% -10%,#2b1f06 0,transparent 62%),var(--bg);
+  color:var(--tx);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100dvh
+}
+.back-link{
+  position:fixed;left:14px;top:14px;z-index:60;text-decoration:none;
+  background:rgba(22,17,7,.84);border:1px solid var(--line);backdrop-filter:blur(10px);
+  border-radius:999px;padding:7px 14px;font-size:12.5px;color:var(--tx);transition:border-color .2s,transform .2s
+}
+.back-link:hover{border-color:#6b5420;transform:translateX(-2px)}
+.wrap{max-width:1120px;margin:0 auto;padding:78px 18px 110px}
+@media (min-width:1061px){.wrap{padding-right:262px;max-width:1380px}}
+h1{font-size:clamp(23px,5vw,34px);font-weight:700;letter-spacing:-.02em;line-height:1.14}
+h1 em{font-style:normal;color:var(--ac)}
+.lede{color:var(--mut);max-width:64ch;margin-top:10px;font-size:14.5px}
+code{background:#1d1609;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12.5px;color:#ffe3a6}
+.note{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.tag{border:1px solid var(--line);border-radius:999px;padding:3px 9px;color:var(--mut)}
+
+.cards{display:grid;gap:16px;margin-top:26px;grid-template-columns:repeat(auto-fit,minmax(282px,1fr))}
+.card{
+  background:linear-gradient(180deg,#171208,#110d06);border:1px solid var(--line);border-radius:16px;
+  padding:16px;box-shadow:0 14px 34px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:13px
+}
+.card h2{font-size:11px;letter-spacing:.11em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.card p.d{font-size:12px;color:var(--dim);margin-top:-6px}
+.card .state{font-size:10.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+.card .state b{color:var(--ac)}
+
+/* ============================================================
+   One element. Its width, radius, colour and the stroke length
+   of a single path carry every state. Nothing is swapped in or
+   out, so the button never reflows and never loses the pointer.
+   ============================================================ */
+.mbtn{
+  position:relative;display:inline-flex;align-items:center;gap:10px;
+  border:1px solid var(--line);background:#150f07;color:var(--tx);
+  border-radius:12px;padding:10px 16px 10px 12px;font:inherit;font-size:13.5px;font-weight:600;
+  cursor:pointer;overflow:hidden;align-self:flex-start;
+  transition:border-color calc(.22s/var(--spd)) ease,background calc(.22s/var(--spd)) ease,
+             transform calc(.14s/var(--spd)) ease
+}
+.mbtn:hover{border-color:#6b5420;background:#1d1509}
+.mbtn:active{transform:scale(.975)}
+.mbtn:disabled{cursor:progress}
+.mbtn[data-s=done]{border-color:#2f7a4a;background:#10301f}
+.mbtn[data-s=fail]{border-color:#7a2f3f;background:#301016}
+
+/* The dot sits in a frame of fixed size, so however the pip inside
+   morphs the button's own box never changes by a pixel. */
+.dot{position:relative;flex:none;inline-size:26px;block-size:20px;display:grid;place-items:center}
+.dot > *{grid-area:1/1}
+.pip{
+  inline-size:12px;block-size:12px;border-radius:999px;background:var(--ac);
+  transition:inline-size calc(.42s/var(--spd)) var(--spring),
+             block-size calc(.42s/var(--spd)) var(--spring),
+             border-radius calc(.42s/var(--spd)) var(--spring),
+             background calc(.3s/var(--spd)) ease,
+             box-shadow calc(.3s/var(--spd)) ease,
+             transform calc(.42s/var(--spd)) var(--spring)
+}
+.mbtn[data-s=busy] .pip{inline-size:26px;block-size:8px;border-radius:999px}
+.mbtn[data-s=done] .pip,.mbtn[data-s=fail] .pip{inline-size:20px;block-size:20px;background:transparent}
+.mbtn[data-s=done] .pip{box-shadow:inset 0 0 0 2px var(--ok)}
+.mbtn[data-s=fail] .pip{box-shadow:inset 0 0 0 2px var(--no)}
+
+/* while busy the pill shuttles inside its own box */
+@keyframes shuttle{
+  0%{transform:translateX(-6px) scaleX(.72)}
+  50%{transform:translateX(6px) scaleX(1)}
+  100%{transform:translateX(-6px) scaleX(.72)}
+}
+.mbtn[data-s=busy] .pip{animation:shuttle calc(.9s/var(--spd)) ease-in-out infinite}
+
+/* the mark is one path, revealed by its own dash offset */
+.dot svg{inline-size:20px;block-size:20px;overflow:visible}
+.dot path{
+  fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:var(--len);stroke-dashoffset:var(--len);
+  transition:stroke-dashoffset calc(.36s/var(--spd)) ease calc(.12s/var(--spd))
+}
+.mbtn[data-s=done] .dot path.ok{stroke:var(--ok);stroke-dashoffset:0}
+.mbtn[data-s=fail] .dot path.no{stroke:var(--no);stroke-dashoffset:0}
+
+/* the label slides rather than swapping */
+.lbl{position:relative;display:grid;block-size:1.25em;overflow:hidden}
+.lbl span{
+  grid-area:1/1;transition:transform calc(.32s/var(--spd)) var(--spring),opacity calc(.24s/var(--spd)) ease;
+  transform:translateY(100%);opacity:0;white-space:nowrap
+}
+.mbtn[data-s=idle] .lbl .l-idle,
+.mbtn[data-s=busy] .lbl .l-busy,
+.mbtn[data-s=done] .lbl .l-done,
+.mbtn[data-s=fail] .lbl .l-fail{transform:none;opacity:1}
+.mbtn[data-s=busy] .lbl .l-idle,
+.mbtn[data-s=done] .lbl .l-idle,
+.mbtn[data-s=fail] .lbl .l-idle{transform:translateY(-100%);opacity:0}
+
+/* ---------- 3 · segmented control: the dot stretches between stops ---------- */
+.seg{position:relative;display:flex;background:#140f07;border:1px solid var(--line);
+  border-radius:13px;padding:4px;gap:2px}
+.seg .ind{
+  position:absolute;inset-block:4px;inset-inline-start:0;border-radius:10px;
+  background:linear-gradient(180deg,#5b4210,#3a2a0a);border:1px solid #7a5a16;
+  transition:transform calc(.46s/var(--spd)) var(--spring),
+             inline-size calc(.46s/var(--spd)) var(--spring);
+  will-change:transform,inline-size
+}
+.seg button{
+  position:relative;z-index:1;flex:1;border:0;background:none;color:var(--mut);
+  padding:8px 6px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;border-radius:10px;
+  transition:color .2s ease
+}
+.seg button[aria-pressed=true]{color:#ffe9b8}
+
+/* ---------- 4 · upload: the dot becomes a ring, then a tick ---------- */
+.up{display:flex;align-items:center;gap:12px}
+.ring{
+  inline-size:44px;block-size:44px;flex:none;border-radius:50%;position:relative;
+  background:conic-gradient(var(--ac) calc(var(--p)*1%), #251b0b 0);
+  transition:background calc(.2s/var(--spd)) linear
+}
+.ring::after{content:"";position:absolute;inset:5px;border-radius:50%;background:#140f07}
+.ring .num{
+  position:absolute;inset:0;display:grid;place-items:center;font-size:11px;font-weight:700;
+  color:var(--mut);font-variant-numeric:tabular-nums;z-index:1
+}
+.up[data-s=done] .ring{background:conic-gradient(var(--ok) 100%, #251b0b 0)}
+.up[data-s=done] .num{color:var(--ok)}
+.up .meta{font-size:12px;color:var(--mut)}
+.up .meta b{display:block;color:var(--tx);font-size:13px}
+
+.btnrow{display:flex;gap:7px;flex-wrap:wrap}
+.mini{border:1px solid var(--line);background:#150f07;color:var(--mut);border-radius:9px;
+  padding:6px 10px;font:inherit;font-size:11.5px;cursor:pointer}
+.mini:hover{border-color:#6b5420;color:var(--tx)}
+.mini[aria-pressed=true]{border-color:#a1741a;background:#3a2a0a;color:#ffe3a6}
+
+.panel{
+  position:fixed;right:14px;top:14px;z-index:60;width:222px;
+  background:rgba(22,17,7,.88);border:1px solid var(--line);backdrop-filter:blur(12px);
+  border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:9px
+}
+.panel h3{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.panel label{display:grid;grid-template-columns:1fr auto;font-size:11.5px;color:var(--mut);gap:2px 8px}
+.panel label b{color:var(--tx);font-variant-numeric:tabular-nums}
+.panel input[type=range]{grid-column:1/-1;-webkit-appearance:none;appearance:none;height:18px;background:none}
+.panel input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:3px;background:#3a2e14}
+.panel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;
+  border-radius:50%;background:var(--ac);border:2px solid #130d03}
+.panel input[type=range]::-moz-range-track{height:3px;border-radius:3px;background:#3a2e14}
+.panel input[type=range]::-moz-range-thumb{width:11px;height:11px;border:2px solid #130d03;border-radius:50%;background:var(--ac)}
+.panel select{width:100%;background:#150f07;border:1px solid var(--line);color:var(--tx);
+  border-radius:8px;padding:5px 7px;font:inherit;font-size:11.5px}
+@media (max-width:1060px){.panel{position:static;width:auto;margin-top:20px;backdrop-filter:none}}
+footer{
+  position:fixed;left:0;right:0;bottom:0;padding:9px 16px;text-align:center;font-size:11px;
+  color:var(--dim);background:linear-gradient(transparent,rgba(11,9,5,.94));pointer-events:none;z-index:70
+}
+footer a{pointer-events:auto;color:#c2a165}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+
+<div class="wrap">
+  <h1>One dot <em>carries</em> the state</h1>
+  <p class="lede">The usual pattern swaps a spinner in for the label, the button changes width, the
+    pointer loses it and the layout jumps. Here a single element morphs instead: the same dot grows
+    into a shuttling pill while the request is in flight, then into a ring that a one-path tick is
+    drawn inside. Nothing is inserted or removed, so the control never reflows and never moves out
+    from under your finger.</p>
+  <div class="note">
+    <span class="tag">4 controls · one morphing element each</span>
+    <span class="tag" id="rmTag">—</span>
+  </div>
+
+  <div class="cards">
+    <section class="card">
+      <h2>1 · Submit</h2>
+      <p class="d">idle → busy → done, then back. The label slides; it never swaps.</p>
+      <button class="mbtn" id="b1" data-s="idle">
+        <span class="dot"><span class="pip"></span><svg viewBox="0 0 20 20"><path class="ok" d="M5 10.5 8.6 14 15 6.5"/><path class="no" d="M6.5 6.5 13.5 13.5M13.5 6.5 6.5 13.5"/></svg></span>
+        <span class="lbl"><span class="l-idle">Send payment</span><span class="l-busy">Sending…</span>
+          <span class="l-done">Sent</span><span class="l-fail">Declined</span></span>
+      </button>
+      <div class="state" id="s1">state <b>idle</b></div>
+      <div class="state" style="color:var(--dim)">simulated result, for both buttons</div>
+      <div class="btnrow">
+        <button class="mini" id="b1ok" aria-pressed="true">succeed</button>
+        <button class="mini" id="b1no" aria-pressed="false">fail</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2 · Copy</h2>
+      <p class="d">The same machine with a shorter cycle and no busy stage worth showing.</p>
+      <button class="mbtn" id="b2" data-s="idle">
+        <span class="dot"><span class="pip"></span><svg viewBox="0 0 20 20"><path class="ok" d="M5 10.5 8.6 14 15 6.5"/><path class="no" d="M6.5 6.5 13.5 13.5M13.5 6.5 6.5 13.5"/></svg></span>
+        <span class="lbl"><span class="l-idle">Copy token</span><span class="l-busy">…</span>
+          <span class="l-done">Copied</span><span class="l-fail">Blocked</span></span>
+      </button>
+      <div class="state" id="s2">state <b>idle</b></div>
+    </section>
+
+    <section class="card">
+      <h2>3 · Segmented</h2>
+      <p class="d">The indicator is one box: it stretches toward where it is going, then settles.</p>
+      <div class="seg" id="seg">
+        <span class="ind" id="ind"></span>
+        <button aria-pressed="true">Day</button>
+        <button aria-pressed="false">Week</button>
+        <button aria-pressed="false">Month</button>
+      </div>
+      <div class="state" id="s3">selected <b>Day</b></div>
+    </section>
+
+    <section class="card">
+      <h2>4 · Upload</h2>
+      <p class="d">A conic gradient is the progress; the same ring holds the finished tick.</p>
+      <div class="up" id="up" data-s="idle">
+        <div class="ring" id="ring" style="--p:0"><span class="num" id="num">0%</span></div>
+        <div class="meta"><b id="upname">saltflat-master.wav</b><span id="upsub">ready to upload</span></div>
+      </div>
+      <div class="btnrow"><button class="mini" id="upgo">Start upload</button></div>
+    </section>
+  </div>
+
+  <div class="panel">
+    <h3>Motion</h3>
+    <label>Speed <b id="vs">1.00×</b><input type="range" id="ss" min="25" max="300" step="5" value="100"></label>
+    <label>Settle curve</label>
+    <select id="sc">
+      <option value="cubic-bezier(.34,1.56,.64,1)">spring</option>
+      <option value="cubic-bezier(.22,1,.36,1)">ease-out-quint</option>
+      <option value="cubic-bezier(.65,0,.35,1)">ease-in-out</option>
+      <option value="linear">linear</option>
+    </select>
+    <h3>Force a state</h3>
+    <div class="btnrow">
+      <button class="mini" data-force="idle">idle</button>
+      <button class="mini" data-force="busy">busy</button>
+      <button class="mini" data-force="done">done</button>
+      <button class="mini" data-force="fail">fail</button>
+    </div>
+    <div style="font-size:11px;color:var(--dim);line-height:1.45">
+      Every state is one attribute on the button. The stylesheet does the rest.
+    </div>
+  </div>
+</div>
+
+<footer>Inspired by <a href="https://github.com/educlopez/smoothui" target="_blank" rel="noopener">educlopez/smoothui</a> · UI Spotlight Day 177 · Drop #4</footer>
+
+<script>
+"use strict";
+/* the dash length has to match the drawn path, so measure it rather than guess */
+document.querySelectorAll('.dot svg path').forEach(p=>{
+  const L = p.getTotalLength ? p.getTotalLength() : 30;
+  p.style.setProperty('--len', (Math.ceil(L)+1));
+});
+
+let SPD = 1, outcome = 'done';
+const sleep = ms => new Promise(r=>setTimeout(r, ms/SPD));
+
+function setState(btn, s, readout){
+  btn.dataset.s = s;
+  if(readout) readout.innerHTML = 'state <b>'+s+'</b>';
+}
+
+async function cycle(btn, readout, busyMs, holdMs){
+  if(btn.dataset.busy) return;
+  btn.dataset.busy = '1'; btn.disabled = true;
+  setState(btn,'busy',readout);
+  await sleep(busyMs);
+  setState(btn, outcome, readout);
+  await sleep(holdMs);
+  setState(btn,'idle',readout);
+  btn.disabled = false; delete btn.dataset.busy;
+}
+
+const b1=document.getElementById('b1'), s1=document.getElementById('s1');
+b1.addEventListener('click', ()=>cycle(b1, s1, 1400, 1300));
+const b2=document.getElementById('b2'), s2=document.getElementById('s2');
+b2.addEventListener('click', ()=>cycle(b2, s2, 320, 1200));
+
+const b1ok=document.getElementById('b1ok'), b1no=document.getElementById('b1no');
+b1ok.addEventListener('click',()=>{outcome='done';b1ok.setAttribute('aria-pressed','true');b1no.setAttribute('aria-pressed','false');});
+b1no.addEventListener('click',()=>{outcome='fail';b1ok.setAttribute('aria-pressed','false');b1no.setAttribute('aria-pressed','true');});
+
+/* segmented control */
+const seg=document.getElementById('seg'), ind=document.getElementById('ind');
+const segBtns=Array.from(seg.querySelectorAll('button'));
+function moveInd(b, stretch){
+  const r=b.getBoundingClientRect(), sr=seg.getBoundingClientRect();
+  const x = r.left - sr.left;
+  ind.style.transform = 'translateX('+x+'px)';
+  ind.style.inlineSize = (r.width * (stretch||1)) + 'px';
+}
+segBtns.forEach(b=>b.addEventListener('click',()=>{
+  const from=segBtns.findIndex(x=>x.getAttribute('aria-pressed')==='true');
+  const to=segBtns.indexOf(b);
+  segBtns.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  document.getElementById('s3').innerHTML='selected <b>'+b.textContent+'</b>';
+  // stretch toward the destination, then settle — one box, two steps
+  const span = Math.abs(to-from);
+  if(span>0){
+    const lo=segBtns[Math.min(from,to)], hi=segBtns[Math.max(from,to)];
+    const sr=seg.getBoundingClientRect();
+    const a=lo.getBoundingClientRect(), z=hi.getBoundingClientRect();
+    ind.style.transform='translateX('+(a.left-sr.left)+'px)';
+    ind.style.inlineSize=(z.right-a.left)+'px';
+    setTimeout(()=>moveInd(b), 180/SPD);
+  } else moveInd(b);
+}));
+
+/* upload */
+const up=document.getElementById('up'), ring=document.getElementById('ring'),
+      num=document.getElementById('num'), upsub=document.getElementById('upsub');
+let upTimer=0;
+document.getElementById('upgo').addEventListener('click',()=>{
+  clearInterval(upTimer);
+  up.dataset.s='busy'; upsub.textContent='uploading…';
+  let p=0;
+  upTimer=setInterval(()=>{
+    p=Math.min(100, p + (3 + Math.random()*7));
+    ring.style.setProperty('--p', p.toFixed(0));
+    num.textContent=Math.round(p)+'%';
+    if(p>=100){
+      clearInterval(upTimer);
+      up.dataset.s='done'; num.textContent='✓'; upsub.textContent='uploaded · 4.2 MB';
+      setTimeout(()=>{ up.dataset.s='idle'; ring.style.setProperty('--p',0);
+        num.textContent='0%'; upsub.textContent='ready to upload'; }, 2200/SPD);
+    }
+  }, 90/SPD);
+});
+
+/* panel */
+const ss=document.getElementById('ss');
+ss.addEventListener('input',()=>{
+  SPD=+ss.value/100;
+  document.documentElement.style.setProperty('--spd', SPD);
+  document.getElementById('vs').textContent=SPD.toFixed(2)+'×';
+});
+document.getElementById('sc').addEventListener('change',e=>
+  document.documentElement.style.setProperty('--spring', e.target.value));
+document.querySelectorAll('[data-force]').forEach(b=>b.addEventListener('click',()=>{
+  const s=b.dataset.force;
+  setState(b1,s,s1); setState(b2,s,s2);
+}));
+document.getElementById('rmTag').textContent =
+  matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? 'reduced motion: morphs are instant' : 'no layout shift between states';
+requestAnimationFrame(()=>moveInd(segBtns[0]));
+addEventListener('resize',()=>{
+  const cur=segBtns.find(x=>x.getAttribute('aria-pressed')==='true')||segBtns[0];
+  moveInd(cur);
+});
+</script>
+</body>
+</html>
