@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Letters Thrown Over Cloth — UI Spotlight Day 180</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#f6f1ea;--dim:#8a8079;--acc:#f87171;--bg:#0d0b0a}
+body{margin:0;background:var(--bg);color:var(--ink);overflow:hidden;
+  font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+.back-link{position:fixed;top:14px;left:14px;z-index:50;text-decoration:none;color:var(--ink);
+  font-size:13px;padding:9px 15px;border-radius:999px;border:1px solid rgba(248,113,113,.33);
+  background:rgba(13,11,10,.8);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.back-link:hover{border-color:var(--acc)}
+
+.panel{position:fixed;top:14px;right:14px;z-index:50;width:234px;padding:13px 15px;border-radius:15px;
+  border:1px solid rgba(255,255,255,.1);background:rgba(18,15,14,.85);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);font-size:12px}
+.panel h4{margin:0 0 10px;font-size:10px;letter-spacing:.17em;text-transform:uppercase;color:var(--acc)}
+.panel label{display:block;margin-bottom:9px}
+.panel label i{display:flex;justify-content:space-between;font-style:normal;color:var(--dim);margin-bottom:4px}
+.panel label i b{color:var(--ink);font-variant-numeric:tabular-nums}
+.panel select,.panel input[type=text],.panel input[type=range]{width:100%}
+.panel select,.panel input[type=text]{background:rgba(255,255,255,.06);color:var(--ink);
+  border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:6px;font:inherit}
+.panel .row{display:flex;align-items:center;gap:7px;color:var(--dim);margin-bottom:9px}
+input[type=range]{-webkit-appearance:none;appearance:none;height:18px;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:9px;background:rgba(255,255,255,.2)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+  background:var(--acc);border:0;margin-top:-5.5px}
+@media (max-width:760px){
+  .panel{top:auto;bottom:calc(14px + env(safe-area-inset-bottom));left:14px;right:14px;width:auto;
+    display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items:end}
+  .panel h4{grid-column:1/-1}
+  .panel .slim{display:none}
+}
+footer{position:fixed;left:0;right:0;bottom:0;padding:11px;text-align:center;color:var(--dim);
+  font-size:11.5px;pointer-events:none}
+footer a{color:var(--dim);pointer-events:auto}
+@media (max-width:760px){footer{display:none}}
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<canvas id="cv"></canvas>
+
+<div class="panel">
+  <h4>Cloth</h4>
+  <label class="slim"><i>Words</i><input id="txt" type="text" value="SILK FLAG ARCH" maxlength="26" spellcheck="false"></label>
+  <label><i>Surface <b id="vS">per line</b></i>
+    <select id="selS"><option value="">one per line</option>
+      <option value="cloth">cloth</option><option value="flag">flag</option>
+      <option value="arch">arch</option><option value="bulge">bulge</option></select></label>
+  <label><i>Wave <b id="vW">45</b></i><input id="rW" type="range" min="0" max="100" value="45"></label>
+  <label><i>Folds <b id="vF">2.4</b></i><input id="rF" type="range" min="0.4" max="6" step="0.1" value="2.4"></label>
+  <label class="slim"><i>Swell <b id="vL">1.0</b></i><input id="rL" type="range" min="0" max="2.2" step="0.05" value="1"></label>
+  <label class="slim"><i>Lean <b id="vE">0.8</b></i><input id="rE" type="range" min="0" max="2.5" step="0.05" value="0.8"></label>
+  <label class="slim"><i>Jitter <b id="vJ">14</b></i><input id="rJ" type="range" min="0" max="60" value="14"></label>
+  <div class="row slim"><input id="cO" type="checkbox"><label for="cO" style="margin:0">show the outline points</label></div>
+</div>
+
+<footer>Inspired by <a href="https://github.com/arnaudin/warp-type">arnaudin/warp-type</a> · UI Spotlight Day 180 · Drop #3</footer>
+
+<script>
+(function(){
+"use strict";
+var cv=document.getElementById("cv"), ctx=cv.getContext("2d");
+var W=0,H=0,DPR=1;
+var P={wave:45, folds:2.4, swell:1, lean:.8, jitter:14, surface:"", points:false, seed:7};
+var LINES=[], text="SILK FLAG ARCH";
+var SURFS=["cloth","flag","arch","bulge"];
+
+/* ---------------------------------------------------------------
+   1. Outlines, not pixels.
+   The glyph is rasterised once into an offscreen buffer, then the
+   boundary is traced with marching squares into closed polygons.
+   Every later step moves those polygon points, so the letterform
+   really bends instead of being stretched as an image.
+   --------------------------------------------------------------- */
+var FS=150, STEP=2, PAD=24, cache={};
+var off=document.createElement("canvas"), octx=off.getContext("2d",{willReadFrequently:true});
+var FONT='800 '+FS+'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+
+/* the tracer walks a grid, so the contour arrives as a staircase;
+   two passes of neighbour averaging round it back into a curve */
+function smooth(r){
+  var n=r.length/2, i, pass, a=r;
+  for(pass=0;pass<2;pass++){
+    var b=new Float32Array(r.length);
+    for(i=0;i<n;i++){
+      var p=((i-1)+n)%n, q=(i+1)%n;
+      b[i*2]  =(a[p*2]  +a[i*2]*2  +a[q*2]  )/4;
+      b[i*2+1]=(a[p*2+1]+a[i*2+1]*2+a[q*2+1])/4;
+    }
+    a=b;
+  }
+  return a;
+}
+function outline(ch){
+  if(cache[ch]) return cache[ch];
+  octx.font=FONT;
+  var adv=octx.measureText(ch).width;
+  var cw=Math.ceil(adv)+PAD*2, chh=FS*2;
+  off.width=cw; off.height=chh;
+  octx.font=FONT; octx.textBaseline="alphabetic";
+  octx.clearRect(0,0,cw,chh);
+  octx.fillStyle="#fff"; octx.fillText(ch,PAD,FS*1.3);
+
+  var img=octx.getImageData(0,0,cw,chh).data;
+  var gw=Math.floor(cw/STEP)+1, gh=Math.floor(chh/STEP)+1;
+  var mask=new Uint8Array(gw*gh), i, j;
+  for(j=0;j<gh;j++) for(i=0;i<gw;i++){
+    var px=Math.min(cw-1,i*STEP), py=Math.min(chh-1,j*STEP);
+    mask[j*gw+i]=img[(py*cw+px)*4+3]>128?1:0;
+  }
+  var segs={}, k=function(x,y){ return x+","+y; };
+  function add(a,b){ segs[k(a[0],a[1])]=b; }
+  for(j=0;j<gh-1;j++) for(i=0;i<gw-1;i++){
+    var tl=mask[j*gw+i], tr=mask[j*gw+i+1], br=mask[(j+1)*gw+i+1], bl=mask[(j+1)*gw+i];
+    var c=tl|(tr<<1)|(br<<2)|(bl<<3);
+    if(c===0||c===15) continue;
+    var T=[i+0.5,j], R=[i+1,j+0.5], B=[i+0.5,j+1], L=[i,j+0.5];
+    switch(c){
+      case 1: add(L,T); break;        case 2: add(T,R); break;
+      case 3: add(L,R); break;        case 4: add(R,B); break;
+      case 5: add(L,T); add(R,B); break;
+      case 6: add(T,B); break;        case 7: add(L,B); break;
+      case 8: add(B,L); break;        case 9: add(B,T); break;
+      case 10: add(T,R); add(B,L); break;
+      case 11: add(B,R); break;       case 12: add(R,L); break;
+      case 13: add(R,T); break;       case 14: add(T,L); break;
+    }
+  }
+  var used={}, polys=[], key;
+  for(key in segs){
+    if(used[key]) continue;
+    var poly=[], cur=key, guard=0;
+    while(segs[cur] && !used[cur] && guard++<60000){
+      used[cur]=1;
+      var pr=cur.split(","),
+          gx=parseFloat(pr[0])*STEP-PAD, gy=parseFloat(pr[1])*STEP-FS*1.3;
+      poly.push(gx,gy);
+      var nx=segs[cur]; cur=k(nx[0],nx[1]);
+    }
+    if(poly.length>=14) polys.push(smooth(new Float32Array(poly)));
+  }
+  cache[ch]={polys:polys, adv:adv};
+  return cache[ch];
+}
+
+/* ---------------------------------------------------------------
+   2. The cloth is a height function, evaluated — never a mesh.
+   Its gradient is taken analytically, so the lean is exact.
+   --------------------------------------------------------------- */
+var waves=[];
+function seedWaves(){
+  var s=P.seed*2654435761>>>0;
+  function r(){ s^=s<<13; s>>>=0; s^=s>>17; s^=s<<5; s>>>=0; return s/4294967296; }
+  waves=[];
+  for(var i=0;i<3;i++) waves.push({a:0.45+r()*0.75, ang:(r()-0.5)*1.1, ph:r()*6.283, f:0.6+r()*1.3});
+}
+function cloth(kind,x,y,cx,cy,span,t){
+  var h=0, hx=0, i, w, base=P.wave*0.01;
+  var kScale=P.folds*6.283/Math.max(1,span);
+  for(i=0;i<waves.length;i++){
+    w=waves[i];
+    var ca=Math.cos(w.ang), sa=Math.sin(w.ang), kk=kScale*w.f;
+    var u=kk*((x-cx)*ca+(y-cy)*sa)+w.ph+t*(0.5+0.22*i);
+    var amp=base*w.a*span*0.045;
+    if(kind==="flag"){ amp*=Math.max(0,(x-cx)/span+0.5)*1.7; }
+    h+=amp*Math.sin(u);
+    hx+=amp*Math.cos(u)*kk*ca*(kind==="flag"?1:1);
+  }
+  if(kind==="arch"){
+    var q=(x-cx)/(span*0.5), A=span*0.05*(0.3+base*1.3);
+    h+=-A*(1-q*q); hx+=2*A*q/(span*0.5);
+  }
+  if(kind==="bulge"){
+    var dx=(x-cx), dy=(y-cy), sg=span*0.34, A2=span*0.06*(0.3+base*1.3);
+    var e=Math.exp(-(dx*dx+dy*dy)/(2*sg*sg));
+    h+=-A2*e; hx+=A2*e*dx/(sg*sg);
+  }
+  return [h,hx];
+}
+
+/* ---------------------------------------------------------------
+   3. Layout flat first, then move every point through the surface.
+   --------------------------------------------------------------- */
+function layout(){
+  octx.font=FONT;
+  var words=text.toUpperCase().split(/\s+/).filter(Boolean).slice(0,4);
+  if(!words.length) words=["CLOTH"];
+  LINES=words.map(function(w,i){
+    var glyphs=[], cur=0;
+    for(var c=0;c<w.length;c++){
+      var g=outline(w[c]);
+      glyphs.push({ch:w[c],x:cur,o:g});
+      cur+=g.adv*1.0;
+    }
+    return {text:w, glyphs:glyphs, width:cur, surface:SURFS[i%SURFS.length]};
+  });
+}
+function jitterFor(li,gi){
+  var s=((li*131+gi*77+P.seed*911)*2654435761)>>>0;
+  s^=s<<13; s>>>=0; s^=s>>17; s^=s<<5; s>>>=0;
+  var a=s/4294967296;
+  s^=s<<13; s>>>=0; s^=s>>17; s>>>=0;
+  var b=s/4294967296;
+  return [(a-0.5), (b-0.5)];
+}
+
+var t0=performance.now();
+function draw(now){
+  var t=(now-t0)/1000;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  var bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,"#15100e"); bg.addColorStop(1,"#070605");
+  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+
+  var marginX=Math.max(22,W*0.07), marginY=Math.max(60,H*0.12);
+  var frameW=W-marginX*2, frameH=H-marginY*2;
+  var lineH=frameH/LINES.length, lh=Math.min(lineH, frameH*0.34);
+
+  LINES.forEach(function(L,li){
+    var kind=P.surface||L.surface;
+    var scale=Math.min(frameW/Math.max(1,L.width), lh/(FS*1.30));
+    var cx=W/2, baseY=marginY+lineH*(li+0.62);
+    var span=L.width*scale;
+    var ox=cx-span/2;
+
+    /* pass 1 — move every outline point through the surface */
+    var rings=[], x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+    L.glyphs.forEach(function(g,gi){
+      var jt=jitterFor(li,gi), jr=jt[0]*P.jitter*0.012, jy=jt[1]*P.jitter*0.5;
+      var cs=Math.cos(jr), sn=Math.sin(jr);
+      g.o.polys.forEach(function(poly){
+        var out=new Float32Array(poly.length);
+        for(var i2=0;i2<poly.length;i2+=2){
+          /* flat position, with the letter's own small rotation and bounce */
+          var lx=poly[i2]*scale, ly=poly[i2+1]*scale+jy;
+          var rx=lx*cs-ly*sn, ry=lx*sn+ly*cs;
+          var x=ox+g.x*scale+g.o.adv*scale*0.5+rx, y=baseY+ry;
+          /* every point rides the surface; the slope shears it over */
+          var hv=cloth(kind,x,y,cx,baseY,span,t);
+          var yy=y+hv[0]*P.swell;
+          var xx=x+(y-baseY)*P.lean*hv[1]*0.25;
+          out[i2]=xx; out[i2+1]=yy;
+          if(xx<x0)x0=xx; if(xx>x1)x1=xx; if(yy<y0)y0=yy; if(yy>y1)y1=yy;
+        }
+        rings.push(out);
+      });
+    });
+    /* pass 2 — refit, so no setting can push the type out of the frame */
+    var bw=Math.max(1,x1-x0), bh=Math.max(1,y1-y0);
+    var fit=Math.min(1, frameW/bw, (lh*1.5)/bh);
+    var tx=cx-(x0+x1)/2*fit, ty=(marginY+lineH*(li+0.5))-(y0+y1)/2*fit;
+    var path=new Path2D(), pts=[];
+    rings.forEach(function(r){
+      for(var i3=0;i3<r.length;i3+=2){
+        var fx=r[i3]*fit+tx, fy=r[i3+1]*fit+ty;
+        if(i3===0) path.moveTo(fx,fy); else path.lineTo(fx,fy);
+        if(P.points) pts.push(fx,fy);
+      }
+      path.closePath();
+    });
+
+    var hue=[8,28,350,318][li%4];
+    var gr=ctx.createLinearGradient(x0*fit+tx,y0*fit+ty,x1*fit+tx,y1*fit+ty);
+    gr.addColorStop(0,"hsl("+hue+",72%,70%)");
+    gr.addColorStop(.5,"hsl("+((hue+22)%360)+",64%,58%)");
+    gr.addColorStop(1,"hsl("+((hue+44)%360)+",58%,46%)");
+    ctx.save();
+    ctx.shadowColor="rgba(0,0,0,.55)"; ctx.shadowBlur=22; ctx.shadowOffsetY=10;
+    ctx.fillStyle=gr; ctx.fill(path,"evenodd");
+    ctx.restore();
+    ctx.lineWidth=1; ctx.strokeStyle="rgba(255,255,255,.22)"; ctx.stroke(path);
+
+    if(P.points){
+      ctx.fillStyle="rgba(255,255,255,.75)";
+      for(var q=0;q<pts.length;q+=2) ctx.fillRect(pts[q]-1,pts[q+1]-1,2,2);
+    }
+    ctx.font="11px ui-monospace,SFMono-Regular,Menlo,monospace";
+    ctx.fillStyle="rgba(246,241,234,.34)";
+    ctx.fillText(kind, marginX, marginY+lineH*li+16);
+  });
+
+  requestAnimationFrame(draw);
+}
+
+/* ---------------------------------------------------------------- */
+function resize(){
+  DPR=Math.min(2,window.devicePixelRatio||1);
+  W=cv.clientWidth; H=cv.clientHeight;
+  cv.width=Math.round(W*DPR); cv.height=Math.round(H*DPR);
+}
+function on(id,fn){ document.getElementById(id).addEventListener("input",fn); }
+on("rW",function(){ P.wave=+this.value; document.getElementById("vW").textContent=this.value; });
+on("rF",function(){ P.folds=+this.value; document.getElementById("vF").textContent=(+this.value).toFixed(1); });
+on("rL",function(){ P.swell=+this.value; document.getElementById("vL").textContent=(+this.value).toFixed(1); });
+on("rE",function(){ P.lean=+this.value; document.getElementById("vE").textContent=(+this.value).toFixed(1); });
+on("rJ",function(){ P.jitter=+this.value; document.getElementById("vJ").textContent=this.value; });
+on("txt",function(){ text=this.value||"CLOTH"; layout(); });
+document.getElementById("selS").addEventListener("change",function(){
+  P.surface=this.value; document.getElementById("vS").textContent=this.value||"per line"; });
+document.getElementById("cO").addEventListener("change",function(){ P.points=this.checked; });
+addEventListener("resize",resize);
+resize(); seedWaves(); layout(); requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
