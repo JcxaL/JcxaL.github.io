@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Approach — Instrument Flight Lab</title>
+<meta name="description" content="Fly an ILS by the needles: build the procedure, set the wind, hand-fly or arm the autopilot, then debrief your track and export it.">
+<style>
+:root{
+  --bg:#04080d; --panel:#0a131c; --panel2:#0d1a26; --line:#1b2e40;
+  --ink:#dce9f5; --dim:#7d95ab; --faint:#415a70;
+  --cyan:#35e0ff; --mag:#ff57d8; --amber:#ffb340; --green:#45e08a; --red:#ff5a63;
+  --sky:#1d4e74; --ground:#5a3b1d;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{
+  background:
+    radial-gradient(1200px 700px at 80% -10%, #0d2233 0%, transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, #11182a 0%, transparent 55%),
+    var(--bg);
+  color:var(--ink);
+  font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  overflow:hidden;
+}
+#app{height:100%;display:flex;flex-direction:column}
+
+/* ---------- top bar ---------- */
+.bar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:8px 12px;border-bottom:1px solid var(--line);
+  background:linear-gradient(#0b1621,#071017);
+  padding-top:max(8px,env(safe-area-inset-top));
+}
+.brand{display:flex;align-items:baseline;gap:8px;margin-right:auto}
+.brand h1{font-size:16px;margin:0;letter-spacing:.14em;text-transform:uppercase;font-weight:650}
+.brand .sub{font-size:11px;color:var(--dim);letter-spacing:.08em}
+.brand .dot{width:9px;height:9px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);align-self:center}
+.tabs{display:flex;background:#061019;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.tabs button{
+  border:0;background:none;color:var(--dim);font:600 12px/1 system-ui;letter-spacing:.08em;
+  text-transform:uppercase;padding:8px 13px;border-radius:999px;cursor:pointer;transition:.18s
+}
+.tabs button.on{background:linear-gradient(#17384d,#0f2535);color:var(--cyan);box-shadow:inset 0 0 0 1px #24536e}
+.tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+button.btn,select.btn{
+  background:#0b1a26;border:1px solid var(--line);color:var(--ink);
+  border-radius:8px;padding:7px 11px;font:600 12px system-ui;cursor:pointer;transition:.15s
+}
+button.btn:hover,select.btn:hover{border-color:#2f5c78;background:#102636}
+button.btn:active{transform:translateY(1px)}
+select.btn{padding:7px 8px;max-width:46vw}
+
+/* ---------- layout ---------- */
+main{flex:1;min-height:0;position:relative}
+.view{position:absolute;inset:0;display:none;min-height:0}
+.view.on{display:flex}
+#viewFly{gap:10px;padding:10px}
+.stage{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.side{width:306px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;overscroll-behavior:contain}
+.panel{
+  position:relative;background:linear-gradient(180deg,#0a141d,#07101700);
+  border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  box-shadow:inset 0 1px 0 #ffffff0a, 0 10px 30px #0006;
+}
+.map-wrap{flex:1;min-height:0}
+.prof-wrap{height:168px;flex:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.cap{
+  position:absolute;top:8px;left:10px;font:600 10px/1 system-ui;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--dim);pointer-events:none
+}
+.maptools{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}
+.maptools button{
+  width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:#0b1a26cc;
+  color:var(--ink);font:700 15px system-ui;cursor:pointer;backdrop-filter:blur(6px)
+}
+.inst{flex:none}
+#adi{height:150px}#hsi{height:218px}#tape{height:120px}
+
+/* ---------- autopilot panel ---------- */
+.ap{padding:10px 11px 12px}
+.ap h3{margin:2px 0 8px;font:700 10px/1 system-ui;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+.mcp{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:9px}
+.mcp button{
+  border:1px solid var(--line);background:#09151e;color:var(--dim);border-radius:9px;
+  padding:9px 4px;font:700 11px system-ui;letter-spacing:.09em;cursor:pointer;transition:.15s
+}
+.mcp button.on{color:#04121a;background:linear-gradient(#45e08a,#2fbf72);border-color:#45e08a;box-shadow:0 0 14px #45e08a55}
+.mcp button.arm{color:var(--amber);border-color:#6b4d1b;background:#1a1407}
+.mcp button.ga{color:var(--red);border-color:#5e2027;background:#1b0a0d}
+.knobs{display:flex;flex-direction:column;gap:6px}
+.knob{display:flex;align-items:center;gap:6px;background:#071119;border:1px solid var(--line);border-radius:10px;padding:5px 6px}
+.knob .lbl{font:700 10px system-ui;letter-spacing:.12em;color:var(--dim);width:34px}
+.knob .val{flex:1;text-align:center;font:650 15px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mag)}
+.knob button{
+  width:30px;height:28px;border-radius:7px;border:1px solid var(--line);background:#0c1a25;
+  color:var(--ink);font:700 12px system-ui;cursor:pointer
+}
+.knob button:active{background:#17364a}
+.sliders{margin-top:10px;display:flex;flex-direction:column;gap:7px}
+.sl{display:grid;grid-template-columns:62px 1fr 46px;align-items:center;gap:8px}
+.sl label{font:600 10px system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.sl output{font:650 12px ui-monospace,Menlo,monospace;color:var(--cyan);text-align:right}
+input[type=range]{-webkit-appearance:none;appearance:none;height:22px;background:none;width:100%}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:#17293a;border-radius:3px}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--cyan);
+  margin-top:-6px;box-shadow:0 0 10px #35e0ff88;border:0;cursor:pointer
+}
+input[type=range]::-moz-range-track{height:4px;background:#17293a;border-radius:3px}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:var(--cyan);cursor:pointer}
+.yoke{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.yoke button{
+  border:1px solid var(--line);background:#0a151f;color:var(--ink);border-radius:9px;
+  padding:10px 2px;font:700 13px system-ui;cursor:pointer
+}
+.yoke button:active{background:#15364b}
+.hint{margin-top:9px;font:11px/1.5 system-ui;color:var(--faint)}
+kbd{background:#0e1f2c;border:1px solid var(--line);border-radius:4px;padding:0 4px;font:600 10px ui-monospace,Menlo,monospace;color:var(--dim)}
+
+/* ---------- procedure + debrief ---------- */
+.pad{flex:1;min-height:0;display:flex;gap:10px;padding:10px}
+.form{width:330px;flex:none;overflow-y:auto;padding:12px 13px;overscroll-behavior:contain}
+.form h2{margin:0 0 3px;font-size:15px;letter-spacing:.06em}
+.form p.lead{margin:0 0 12px;color:var(--dim);font-size:12px}
+.form h3{margin:14px 0 7px;font:700 10px system-ui;letter-spacing:.18em;text-transform:uppercase;color:var(--cyan)}
+.grow{flex:1;min-width:0}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
+.stat{background:#07121a;border:1px solid var(--line);border-radius:10px;padding:8px 9px}
+.stat b{display:block;font:650 18px/1.1 ui-monospace,Menlo,monospace;color:var(--ink)}
+.stat span{font:600 9px system-ui;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.grade{font:800 40px/1 system-ui;letter-spacing:-.02em}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px}
+#toast{
+  position:absolute;left:50%;bottom:22px;transform:translate(-50%,16px);
+  background:#0b1f2ccc;border:1px solid #2a5a76;color:var(--cyan);backdrop-filter:blur(8px);
+  padding:9px 16px;border-radius:999px;font:650 12px system-ui;letter-spacing:.06em;
+  opacity:0;transition:.25s;pointer-events:none;z-index:40;max-width:86vw;text-align:center
+}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.modal{
+  position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+  background:#02060acc;backdrop-filter:blur(4px);z-index:50;padding:16px
+}
+.modal.on{display:flex}
+.card{
+  width:min(420px,94vw);background:linear-gradient(#0c1a25,#081219);border:1px solid #27506b;
+  border-radius:18px;padding:18px 18px 16px;box-shadow:0 30px 80px #000a
+}
+.card h2{margin:0 0 2px;font-size:19px}
+.card .sub2{color:var(--dim);font-size:12px;margin-bottom:12px}
+@media (max-width:900px){
+  #viewFly{flex-direction:column;padding:8px;gap:8px;overflow-y:auto;overscroll-behavior:contain}
+  .stage{flex:none}
+  .map-wrap{height:46vh;min-height:280px}
+  .prof-wrap{height:124px}
+  .side{width:auto;overflow:visible}
+  #adi{height:132px}#hsi{height:196px}
+  .pad{flex-direction:column;overflow-y:auto}
+  .form{width:auto}
+  .grow{min-height:300px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="bar">
+    <div class="brand"><span class="dot"></span><h1>Approach</h1><span class="sub">Instrument Flight Lab</span></div>
+    <nav class="tabs" id="tabs">
+      <button data-mode="fly" class="on" type="button">Fly</button>
+      <button data-mode="proc" type="button">Procedure</button>
+      <button data-mode="debrief" type="button">Debrief</button>
+    </nav>
+    <div class="tools">
+      <select class="btn" id="selPreset" aria-label="Scenario"></select>
+      <button class="btn" id="btnReset" type="button">Reposition</button>
+      <button class="btn" id="btnSound" type="button" aria-label="Sound">Sound: on</button>
+      <button class="btn" id="btnShare" type="button">Share</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= FLY ================= -->
+    <section class="view on" id="viewFly">
+      <div class="stage">
+        <div class="panel map-wrap">
+          <canvas id="map"></canvas>
+          <div class="cap">Plan view · course up</div>
+          <div class="maptools">
+            <button id="zOut" type="button" aria-label="Zoom out">&minus;</button>
+            <button id="zIn" type="button" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <div class="panel prof-wrap">
+          <canvas id="prof"></canvas>
+          <div class="cap">Profile · glidepath</div>
+        </div>
+      </div>
+      <aside class="side">
+        <div class="panel inst"><canvas id="adi"></canvas><div class="cap">Attitude</div></div>
+        <div class="panel inst"><canvas id="hsi"></canvas><div class="cap">HSI · CDI · GS</div></div>
+        <div class="panel inst"><canvas id="tape"></canvas><div class="cap">Speed · Altitude · VS</div></div>
+        <div class="panel ap">
+          <h3>Mode control panel</h3>
+          <div class="mcp">
+            <button id="mAP" type="button">AP</button>
+            <button id="mHDG" type="button">HDG</button>
+            <button id="mALT" type="button">ALT</button>
+            <button id="mLOC" type="button">LOC</button>
+            <button id="mAPP" type="button">APP</button>
+            <button id="mGA" class="ga" type="button">GA</button>
+          </div>
+          <div class="knobs">
+            <div class="knob"><span class="lbl">HDG</span>
+              <button data-k="hdg" data-d="-10" type="button">&laquo;</button>
+              <button data-k="hdg" data-d="-1" type="button">&lsaquo;</button>
+              <span class="val" id="vHdg">270</span>
+              <button data-k="hdg" data-d="1" type="button">&rsaquo;</button>
+              <button data-k="hdg" data-d="10" type="button">&raquo;</button>
+            </div>
+            <div class="knob"><span class="lbl">ALT</span>
+              <button data-k="alt" data-d="-500" type="button">&laquo;</button>
+              <button data-k="alt" data-d="-100" type="button">&lsaquo;</button>
+              <span class="val" id="vAlt">3000</span>
+              <button data-k="alt" data-d="100" type="button">&rsaquo;</button>
+              <button data-k="alt" data-d="500" type="button">&raquo;</button>
+            </div>
+            <div class="knob"><span class="lbl">SPD</span>
+              <button data-k="spd" data-d="-10" type="button">&laquo;</button>
+              <button data-k="spd" data-d="-5" type="button">&lsaquo;</button>
+              <span class="val" id="vSpd">140</span>
+              <button data-k="spd" data-d="5" type="button">&rsaquo;</button>
+              <button data-k="spd" data-d="10" type="button">&raquo;</button>
+            </div>
+          </div>
+          <div class="sliders">
+            <div class="sl"><label for="wDir">Wind dir</label><input type="range" id="wDir" min="0" max="350" step="10" value="270"><output id="oDir">270°</output></div>
+            <div class="sl"><label for="wSpd">Wind kt</label><input type="range" id="wSpd" min="0" max="45" step="1" value="8"><output id="oSpd">8</output></div>
+            <div class="sl"><label for="wGst">Gust</label><input type="range" id="wGst" min="0" max="20" step="1" value="0"><output id="oGst">0</output></div>
+          </div>
+          <div class="yoke">
+            <button id="yL" type="button" title="Bank left">&#8630;</button>
+            <button id="yUp" type="button" title="Pitch up">&uarr;</button>
+            <button id="yDn" type="button" title="Pitch down">&darr;</button>
+            <button id="yR" type="button" title="Bank right">&#8631;</button>
+          </div>
+          <div class="hint">
+            Hand-fly with <kbd>&larr;</kbd><kbd>&rarr;</kbd> bank, <kbd>&uarr;</kbd><kbd>&darr;</kbd> vertical speed,
+            <kbd>[</kbd><kbd>]</kbd> speed. <kbd>A</kbd> autopilot · <kbd>V</kbd> APP arm · <kbd>G</kbd> go-around ·
+            <kbd>P</kbd> pause. Arm <b>APP</b> and the autopilot captures the localiser, then the glideslope.
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ================= PROCEDURE ================= -->
+    <section class="view" id="viewProc">
+      <div class="pad">
+        <div class="panel form">
+          <h2>Design the approach</h2>
+          <p class="lead">Everything the needles read is derived from these numbers. Change one and the plate, the glidepath and the scoring all follow.</p>
+          <h3>Runway &amp; localiser</h3>
+          <div class="sliders">
+            <div class="sl"><label for="pCrs">Course</label><input type="range" id="pCrs" min="0" max="359" step="1" value="270"><output id="oCrs">270°</output></div>
+            <div class="sl"><label for="pOff">Offset</label><input type="range" id="pOff" min="-12" max="12" step="1" value="0"><output id="oOff">0°</output></div>
+            <div class="sl"><label for="pElev">Thr elev</label><input type="range" id="pElev" min="0" max="5000" step="50" value="50"><output id="oElev">50 ft</output></div>
+            <div class="sl"><label for="pGs">GS angle</label><input type="range" id="pGs" min="2.5" max="5.5" step="0.1" value="3"><output id="oGs">3.0°</output></div>
+            <div class="sl"><label for="pMin">Minimums</label><input type="range" id="pMin" min="100" max="900" step="50" value="200"><output id="oMin">200 ft</output></div>
+            <div class="sl"><label for="pFaf">FAF dist</label><input type="range" id="pFaf" min="4" max="12" step="0.5" value="6"><output id="oFaf">6.0 nm</output></div>
+          </div>
+          <h3>Where you start</h3>
+          <div class="sliders">
+            <div class="sl"><label for="pDist">Distance</label><input type="range" id="pDist" min="4" max="20" step="0.5" value="11"><output id="oDist">11 nm</output></div>
+            <div class="sl"><label for="pSide">Offset</label><input type="range" id="pSide" min="-6" max="6" step="0.25" value="-2.5"><output id="oSide">-2.5 nm</output></div>
+            <div class="sl"><label for="pAlt0">Altitude</label><input type="range" id="pAlt0" min="1000" max="9000" step="100" value="3000"><output id="oAlt0">3000 ft</output></div>
+            <div class="sl"><label for="pInt">Intercept</label><input type="range" id="pInt" min="-90" max="90" step="5" value="40"><output id="oInt">40°</output></div>
+            <div class="sl"><label for="pIas">Speed</label><input type="range" id="pIas" min="90" max="220" step="5" value="150"><output id="oIas">150 kt</output></div>
+          </div>
+          <div class="row">
+            <button class="btn" id="pApply" type="button">Apply &amp; fly</button>
+            <button class="btn" id="pSave" type="button">Save as my plate</button>
+            <button class="btn" id="pLoad" type="button">Load saved</button>
+          </div>
+          <div class="hint" id="pNote"></div>
+        </div>
+        <div class="panel grow"><canvas id="pmap"></canvas><div class="cap">Plate preview</div></div>
+      </div>
+    </section>
+
+    <!-- ================= DEBRIEF ================= -->
+    <section class="view" id="viewDebrief">
+      <div class="pad">
+        <div class="panel form">
+          <h2>Debrief</h2>
+          <p class="lead">Every second of the approach is logged. Deviations are measured in CDI dots, the same units the needles show.</p>
+          <div id="gradeWrap"><div class="grade" id="dGrade">—</div><div class="sub2" id="dVerdict">No approach flown yet.</div></div>
+          <div class="stats" id="dStats"></div>
+          <div class="row">
+            <button class="btn" id="dPng" type="button">Export PNG</button>
+            <button class="btn" id="dJson" type="button">Export log (JSON)</button>
+            <button class="btn" id="dAgain" type="button">Fly it again</button>
+          </div>
+          <h3>Personal bests</h3>
+          <div class="hint" id="dBests">—</div>
+        </div>
+        <div class="panel grow"><canvas id="dbr"></canvas><div class="cap">Track · glidepath · deviation</div></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+  <div class="modal" id="result"><div class="card">
+    <h2 id="rTitle">Approach complete</h2>
+    <div class="sub2" id="rSub"></div>
+    <div class="stats" id="rStats"></div>
+    <div class="row">
+      <button class="btn" id="rDebrief" type="button">See debrief</button>
+      <button class="btn" id="rAgain" type="button">Fly again</button>
+    </div>
+  </div></div>
+</div>
+<script>
+(function(){
+'use strict';
+/* ============================ helpers ============================ */
+var $=function(id){return document.getElementById(id);};
+var TAU=Math.PI*2, D2R=Math.PI/180, R2D=180/Math.PI, FTNM=6076.12;
+function clamp(v,a,b){return v<a?a:(v>b?b:v);}
+function ang180(d){d=((d+180)%360+360)%360-180;return d;}
+function n360(d){return ((d%360)+360)%360;}
+function fmt3(d){d=Math.round(n360(d));return (d===0?360:d).toString().padStart(3,'0');}
+function lerp(a,b,t){return a+(b-a)*t;}
+
+/* ============================ presets ============================ */
+var PRESETS=[
+ {name:'1 · Calm evening · RWY 27',
+  proc:{crs:270,off:0,elev:50,gs:3,min:200,faf:6},
+  wind:{dir:260,spd:7,gust:0},
+  start:{dist:11,side:-2.5,alt:3000,intercept:40,ias:150}},
+ {name:'2 · Strong crosswind · RWY 09',
+  proc:{crs:90,off:0,elev:420,gs:3,min:250,faf:6},
+  wind:{dir:170,spd:26,gust:6},
+  start:{dist:12,side:3.5,alt:3500,intercept:-45,ias:160}},
+ {name:'3 · Offset localiser · RWY 34',
+  proc:{crs:340,off:7,elev:980,gs:3.4,min:350,faf:7},
+  wind:{dir:20,spd:16,gust:4},
+  start:{dist:13,side:-4,alt:4500,intercept:50,ias:150}},
+ {name:'4 · Fast and heavy · RWY 15',
+  proc:{crs:150,off:0,elev:1900,gs:3.2,min:300,faf:5.5},
+  wind:{dir:150,spd:6,gust:3},
+  start:{dist:10,side:-1.2,alt:4200,intercept:35,ias:190}},
+ {name:'5 · Steep into the valley · RWY 22',
+  proc:{crs:220,off:-4,elev:2400,gs:4.8,min:500,faf:5},
+  wind:{dir:280,spd:22,gust:9},
+  start:{dist:12,side:2.2,alt:5000,intercept:-40,ias:150}}
+];
+
+/* ============================ state ============================ */
+var S={
+  mode:'fly', preset:0, zoom:12, t:0, paused:false, sound:true, flying:true,
+  proc:{crs:270,off:0,elev:50,gs:3,min:200,faf:6},
+  wind:{dir:260,spd:7,gust:0},
+  start:{dist:11,side:-2.5,alt:3000,intercept:40,ias:150},
+  ac:{n:11,e:-2.5,alt:3000,hdg:310,ias:150,bank:0,bankCmd:0,vs:0,vsCmd:0},
+  ap:{master:true,hdg:true,alt:true,loc:false,gs:false,armApp:false,hdgBug:310,altSel:3000,spdSel:150},
+  trail:[], log:[], score:null, keys:{}, windNow:7, callouts:{}
+};
+
+/* ============================ audio ============================ */
+var AC=null, master=null;
+function audio(){
+  if(AC||!S.sound) return AC;
+  try{
+    var C=window.AudioContext||window.webkitAudioContext; if(!C) return null;
+    AC=new C(); master=AC.createGain(); master.gain.value=0.18; master.connect(AC.destination);
+  }catch(e){ AC=null; }
+  return AC;
+}
+function beep(freq,dur,type,vol){
+  var a=audio(); if(!a||!S.sound) return;
+  if(a.state==='suspended'&&a.resume) a.resume();
+  var o=a.createOscillator(), g=a.createGain();
+  o.type=type||'sine'; o.frequency.value=freq;
+  var t0=a.currentTime;
+  g.gain.setValueAtTime(0,t0);
+  g.gain.linearRampToValueAtTime(vol==null?0.6:vol,t0+0.012);
+  g.gain.exponentialRampToValueAtTime(0.0008,t0+dur);
+  o.connect(g); g.connect(master); o.start(t0); o.stop(t0+dur+0.03);
+}
+function chime(ok){ if(ok){beep(880,0.12,'sine');setTimeout(function(){beep(1320,0.16,'sine');},110);} else {beep(300,0.3,'square',0.35);} }
+
+/* ============================ toast ============================ */
+var toastT=0;
+function toast(msg){
+  var el=$('toast'); el.textContent=msg; el.classList.add('on');
+  clearTimeout(toastT); toastT=setTimeout(function(){el.classList.remove('on');},2100);
+}
+
+/* ============================ derived ============================ */
+function tas(){ return S.ac.ias*(1+S.ac.alt/1000*0.02); }
+function windVec(){
+  // returns components in the course frame: [alongInbound, rightOfInbound] in kt
+  var ph=(S.wind.dir+180-S.proc.crs)*D2R;
+  return [S.windNow*Math.cos(ph), S.windNow*Math.sin(ph)];
+}
+function velocity(){
+  var th=(S.ac.hdg-S.proc.crs)*D2R, T=tas(), w=windVec();
+  var along=T*Math.cos(th)+w[0], right=T*Math.sin(th)+w[1];
+  return {along:along,right:right,gs:Math.sqrt(along*along+right*right),
+          trk:S.proc.crs+Math.atan2(right,along)*R2D};
+}
+function devs(){
+  var P=S.proc, ac=S.ac;
+  var n=Math.max(ac.n,0.03);
+  // localiser course may be offset from runway heading; deviation measured off the loc course
+  var lat=ac.e+Math.tan(P.off*D2R)*n;              // lateral offset from the localiser beam, nm
+  var loc=Math.atan2(lat,n)*R2D;                   // + right of beam
+  var h=Math.max(ac.alt-P.elev,0);
+  var gsAng=Math.atan2(h,n*FTNM)*R2D;
+  return {loc:loc, lat:lat, locDots:clamp(loc/1.25,-2.6,2.6),
+          gsAng:gsAng, gsDev:gsAng-P.gs, gsDots:clamp((gsAng-P.gs)/0.35,-2.6,2.6),
+          dme:Math.sqrt(ac.n*ac.n+ac.e*ac.e), pathAlt:P.elev+Math.tan(P.gs*D2R)*Math.max(ac.n,0)*FTNM};
+}
+
+/* ============================ reposition ============================ */
+function reposition(){
+  var st=S.start, P=S.proc;
+  S.ac={n:st.dist, e:st.side, alt:st.alt, hdg:n360(P.crs+st.intercept), ias:st.ias,
+        bank:0,bankCmd:0,vs:0,vsCmd:0};
+  S.ap.hdgBug=n360(P.crs+st.intercept); S.ap.altSel=st.alt; S.ap.spdSel=st.ias;
+  S.ap.master=true; S.ap.hdg=true; S.ap.alt=true; S.ap.loc=false; S.ap.gs=false; S.ap.armApp=false;
+  S.trail=[]; S.log=[]; S.t=0; S.score=null; S.flying=true; S.paused=false; S.callouts={};
+  S.windNow=S.wind.spd;
+  syncUI();
+}
+function applyPreset(i){
+  var p=PRESETS[i]; S.preset=i;
+  var sel=$('selPreset'); if(sel) sel.value=String(i);
+  S.proc={crs:p.proc.crs,off:p.proc.off,elev:p.proc.elev,gs:p.proc.gs,min:p.proc.min,faf:p.proc.faf};
+  S.wind={dir:p.wind.dir,spd:p.wind.spd,gust:p.wind.gust};
+  S.start={dist:p.start.dist,side:p.start.side,alt:p.start.alt,intercept:p.start.intercept,ias:p.start.ias};
+  S.zoom=Math.max(8,Math.ceil(p.start.dist*1.3));
+  reposition(); formFromState();
+}
+
+/* ============================ autopilot ============================ */
+function captures(){
+  var d=devs(), ap=S.ap;
+  if(ap.armApp&&!ap.loc&&Math.abs(d.loc)<2.3&&S.ac.n>0.4){
+    ap.loc=true; ap.hdg=false; chime(true); toast('LOC capture'); syncUI();
+  }
+  if(ap.loc&&ap.armGs&&!ap.gs&&Math.abs(d.gsDev)<0.32&&S.ac.n<S.proc.faf+4&&S.ac.n>0.3&&S.ac.alt>S.proc.elev+120){
+    ap.gs=true; ap.alt=false; chime(true); toast('GS capture — cleared to descend'); syncUI();
+  }
+}
+function autopilot(){
+  var ac=S.ac, P=S.proc, ap=S.ap, d=devs(), T=Math.max(tas(),70);
+  if(!ap.master) return;
+  var trk;
+  if(ap.loc){
+    var corr=clamp(-3.4*d.loc,-28,28);
+    trk=P.crs+P.off+corr;
+  } else { trk=ap.hdgBug; }
+  // wind correction angle so that the resulting ground track equals trk
+  var wperp=S.windNow*Math.sin((S.wind.dir+180-trk)*D2R);
+  var wca=-Math.asin(clamp(wperp/T,-0.85,0.85))*R2D;
+  var hdgCmd=trk+wca;
+  ac.bankCmd=clamp(1.5*ang180(hdgCmd-ac.hdg),-25,25);
+  if(ap.gs){
+    var v=velocity();
+    var nominal=-v.gs*FTNM/60*Math.tan(P.gs*D2R);
+    ac.vsCmd=clamp(nominal+4.2*(d.pathAlt-ac.alt),-1400,600);
+  } else if(ap.alt){
+    ac.vsCmd=clamp(0.6*(ap.altSel-ac.alt),-1300,1300);
+  }
+  ac.ias+=clamp(ap.spdSel-ac.ias,-0.06,0.06);
+}
+
+/* ============================ simulation ============================ */
+function step(dt){
+  var ac=S.ac, P=S.proc, d;
+  S.t+=dt;
+  // gusty wind
+  var g=S.wind.gust;
+  S.windNow=Math.max(0,S.wind.spd+(g?g*(0.6*Math.sin(S.t*0.73)+0.4*Math.sin(S.t*2.31+1.2)):0));
+  captures();
+  autopilot();
+  // roll + pitch actuator lag
+  ac.bank+=clamp(ac.bankCmd-ac.bank,-14*dt,14*dt);
+  ac.vs+=clamp(ac.vsCmd-ac.vs,-700*dt,700*dt);
+  ac.ias=clamp(ac.ias,70,260);
+  var T=Math.max(tas(),70);
+  ac.hdg=n360(ac.hdg+1091*Math.tan(clamp(ac.bank,-32,32)*D2R)/T*dt);
+  ac.alt+=ac.vs/60*dt;
+  var v=velocity();
+  ac.n-=v.along/3600*dt;
+  ac.e+=v.right/3600*dt;
+  d=devs();
+  // trail + log
+  if(!S.trail.length||Math.abs(S.t-S.trail[S.trail.length-1].t)>0.5){
+    S.trail.push({t:S.t,n:ac.n,e:ac.e,alt:ac.alt});
+    if(S.trail.length>900) S.trail.shift();
+  }
+  if(!S.log.length||S.t-S.log[S.log.length-1].t>=1){
+    S.log.push({t:Math.round(S.t),n:+ac.n.toFixed(3),e:+ac.e.toFixed(3),alt:Math.round(ac.alt),
+      hdg:Math.round(ac.hdg),ias:Math.round(ac.ias),vs:Math.round(ac.vs),
+      loc:+d.locDots.toFixed(2),gs:+d.gsDots.toFixed(2),gsKt:Math.round(v.gs)});
+  }
+  callouts(d);
+  // end conditions
+  var agl=ac.alt-P.elev;
+  if(ac.n<=0.08&&S.flying){ finish(agl<80?'land':'overfly'); }
+  else if(agl<=-5&&S.flying){ finish('terrain'); }
+  else if(ac.n<-1.5&&S.flying){ finish('missed'); }
+  else if(ac.n>26&&S.flying){ finish('lost'); }
+}
+function callouts(d){
+  var agl=S.ac.alt-S.proc.elev, c=S.callouts, P=S.proc;
+  if(!c.faf&&S.ac.n<=P.faf&&S.ac.n>P.faf-0.6){ c.faf=1; beep(660,0.5,'sine',0.4); toast('Final approach fix'); }
+  if(!c.min&&agl<=P.min+20&&S.ac.n>0.1){ c.min=1; beep(520,0.18,'triangle');setTimeout(function(){beep(520,0.18,'triangle');},200);
+    toast('Minimums — runway in sight?'); }
+  if(!c.hundred&&agl<=120&&agl>0){ c.hundred=1; beep(780,0.14,'sine'); }
+  if(S.ac.vs<-1200&&agl<1200&&(!c.sink||S.t-c.sink>4)){ c.sink=S.t; beep(240,0.35,'sawtooth',0.3); toast('Sink rate'); }
+  if(Math.abs(d.locDots)>2.3&&(!c.lim||S.t-c.lim>6)&&S.ac.n<P.faf+3){ c.lim=S.t; beep(300,0.25,'square',0.25); toast('Localiser full scale'); }
+}
+
+/* ============================ scoring ============================ */
+function finish(kind){
+  S.flying=false; S.paused=true;
+  var inside=S.log.filter(function(r){return r.n<=S.proc.faf&&r.n>=0.15;});
+  var n=inside.length||1, sl=0, sg=0, ml=0, mg=0;
+  inside.forEach(function(r){ sl+=Math.abs(r.loc); sg+=Math.abs(r.gs);
+    ml=Math.max(ml,Math.abs(r.loc)); mg=Math.max(mg,Math.abs(r.gs)); });
+  var avgL=sl/n, avgG=sg/n;
+  var last=S.log[S.log.length-1]||{loc:0,gs:0,ias:S.start.ias};
+  var pen=0, verdict='';
+  var offFt=Math.abs(S.ac.e)*FTNM;
+  if(kind==='land'){ verdict=offFt<200?'Touched down on the centreline — '+Math.round(offFt)+' ft off.'
+      :offFt<600?'Down, '+Math.round(offFt)+' ft left or right of the centreline.'
+      :'Down well off to one side — '+Math.round(offFt)+' ft.'; }
+  else if(kind==='overfly'){ verdict='Crossed the threshold too high to land — go-around.'; pen=25; }
+  else if(kind==='terrain'){ verdict='Descended below the runway before reaching it.'; pen=100; }
+  else if(kind==='missed'){ verdict='Flew past the airport.'; pen=60; }
+  else { verdict='Drifted out of the approach area.'; pen=60; }
+  var raw=100-(avgL*22+avgG*22)-ml*3-mg*3-pen;
+  var score=Math.round(clamp(raw,0,100));
+  var grade=score>=92?'A':score>=82?'B':score>=70?'C':score>=55?'D':'F';
+  S.score={kind:kind,score:score,grade:grade,avgL:avgL,avgG:avgG,maxL:ml,maxG:mg,
+    verdict:verdict,samples:n,preset:PRESETS[S.preset]?PRESETS[S.preset].name:'custom',
+    gsKt:last.gsKt||0,ias:last.ias||0};
+  saveBest();
+  chime(kind==='land'&&score>=70);
+  $('rTitle').textContent=kind==='land'?'On the ground — '+grade:'Approach ended — '+grade;
+  $('rSub').textContent=verdict;
+  $('rStats').innerHTML=statCards([
+    ['Score',score+' / 100'],['Grade',grade],
+    ['Mean LOC',avgL.toFixed(2)+' dot'],['Mean GS',avgG.toFixed(2)+' dot'],
+    ['Worst LOC',ml.toFixed(2)+' dot'],['Worst GS',mg.toFixed(2)+' dot']]);
+  $('result').classList.add('on');
+  drawDebrief(); fillDebrief();
+}
+function statCards(rows){
+  return rows.map(function(r){return '<div class="stat"><span>'+r[0]+'</span><b>'+r[1]+'</b></div>';}).join('');
+}
+var BKEY='approach_bests_v1';
+function bests(){ try{ return JSON.parse(localStorage.getItem(BKEY)||'{}'); }catch(e){ return {}; } }
+function saveBest(){
+  if(!S.score) return;
+  try{
+    var b=bests(), k=S.score.preset;
+    if(!b[k]||b[k].score<S.score.score){ b[k]={score:S.score.score,grade:S.score.grade,date:new Date().toISOString().slice(0,10)}; }
+    localStorage.setItem(BKEY,JSON.stringify(b));
+  }catch(e){}
+}
+
+/* ============================ canvas plumbing ============================ */
+function fit(cv){
+  var r=cv.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,2);
+  var w=Math.max(1,Math.round(r.width*dpr)), h=Math.max(1,Math.round(r.height*dpr));
+  if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
+  var g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
+  return {g:g,w:r.width,h:r.height};
+}
+function ring(g,x,y,r,col,lw){ g.beginPath(); g.arc(x,y,r,0,TAU); g.strokeStyle=col; g.lineWidth=lw||1; g.stroke(); }
+function txt(g,s,x,y,col,font,align){ g.fillStyle=col; g.font=font||'11px system-ui'; g.textAlign=align||'left'; g.textBaseline='middle'; g.fillText(s,x,y); }
+
+/* ============================ plan view ============================ */
+function drawPlan(cv,opts){
+  var f=fit(cv), g=f.g, w=f.w, h=f.h, P=S.proc, d=devs();
+  var plate=!!(opts&&opts.plate);
+  var ac=plate?{n:S.start.dist,e:S.start.side,alt:S.start.alt,hdg:n360(P.crs+S.start.intercept),bank:0,ias:S.start.ias}:S.ac;
+  var range=opts&&opts.range?opts.range:S.zoom;
+  var rlen=Math.min(1.1*((h-36)/range),46);
+  var scale=(h-46-rlen)/range, y0=30+rlen, cx=w/2;
+  var X=function(e){return cx+e*scale;}, Y=function(n){return y0+n*scale;};
+  g.clearRect(0,0,w,h);
+  g.fillStyle='#050d14'; g.fillRect(0,0,w,h);
+  // range rings from threshold
+  for(var r=2;r<=range;r+=2){
+    g.beginPath(); g.arc(X(0),Y(0),r*scale,0,TAU);
+    g.strokeStyle='#12263a'; g.setLineDash([3,5]); g.lineWidth=1; g.stroke(); g.setLineDash([]);
+    txt(g,r+' nm',X(0)+5,Y(0)+r*scale-8,'#2b4a63','10px ui-monospace,Menlo,monospace');
+  }
+  // localiser sector
+  var bc=(P.off)*D2R;
+  function beam(angDeg,col,lw,dash){
+    var a=(P.off+angDeg)*D2R;
+    g.beginPath(); g.moveTo(X(0),Y(0));
+    g.lineTo(X(-Math.tan(a)*range),Y(range));
+    g.strokeStyle=col; g.lineWidth=lw; if(dash)g.setLineDash(dash); g.stroke(); g.setLineDash([]);
+  }
+  g.save();
+  g.beginPath(); g.moveTo(X(0),Y(0));
+  g.lineTo(X(-Math.tan((P.off+2.5)*D2R)*range),Y(range));
+  g.lineTo(X(-Math.tan((P.off-2.5)*D2R)*range),Y(range));
+  g.closePath(); g.fillStyle='rgba(255,87,216,0.07)'; g.fill();
+  g.restore();
+  beam(2.5,'#5a2a52',1,[4,4]); beam(-2.5,'#5a2a52',1,[4,4]);
+  beam(0,'#ff57d8',1.6);
+  // runway (beyond threshold)
+  var rl=rlen, rw=Math.max(6,Math.min(0.055*scale,14));
+  g.save(); g.translate(X(0),Y(0)); g.rotate(0);
+  g.fillStyle='#223547'; g.fillRect(-rw/2,-rl,rw,rl);
+  g.strokeStyle='#8fb4cc'; g.lineWidth=1; g.strokeRect(-rw/2,-rl,rw,rl);
+  g.fillStyle='#8fb4cc'; for(var i=1;i<6;i++){ g.fillRect(-0.8,-rl*i/6,1.6,rl/14); }
+  g.restore();
+  txt(g,'RWY '+fmt3(P.crs).slice(0,2),X(0)+rw/2+8,Y(0)-rl/2,'#6d93ab','600 11px system-ui');
+  // FAF
+  var fy=Y(P.faf), fx=X(-Math.tan(bc)*P.faf);
+  g.beginPath(); g.moveTo(fx,fy-7); g.lineTo(fx+7,fy); g.lineTo(fx,fy+7); g.lineTo(fx-7,fy); g.closePath();
+  g.strokeStyle='#ffb340'; g.lineWidth=1.4; g.stroke();
+  txt(g,'FAF '+P.faf.toFixed(1)+' · '+Math.round(P.elev+Math.tan(P.gs*D2R)*P.faf*FTNM)+' ft',fx+11,fy,'#a87a2c','600 10px system-ui');
+  // 1 nm ticks along the beam, with on-path altitudes every 2 nm
+  for(var tn=1;tn<=Math.floor(range);tn++){
+    var tx=X(-Math.tan(bc)*tn), ty=Y(tn);
+    g.beginPath(); g.moveTo(tx-4,ty); g.lineTo(tx+4,ty);
+    g.strokeStyle='#4b2a45'; g.lineWidth=1; g.stroke();
+    if(tn%2===0&&scale>24){
+      txt(g,Math.round(P.elev+Math.tan(P.gs*D2R)*tn*FTNM)+' ft',tx-10,ty,'#6b4a63','600 9px ui-monospace,Menlo,monospace','right');
+    }
+  }
+  // course-up heading arc
+  var arcY=14;
+  if(w>=520){
+  g.save(); g.beginPath(); g.rect(w*0.18,0,w*0.64,30); g.clip();
+  for(var ha=-60;ha<=60;ha+=5){
+    var hv=n360(P.crs+ha), hx=cx+ha*(w*0.0046), maj2=Math.round(hv)%10===0;
+    g.beginPath(); g.moveTo(hx,arcY-5); g.lineTo(hx,arcY-(maj2?11:8));
+    g.strokeStyle=maj2?'#4a6a82':'#2b4a63'; g.lineWidth=1; g.stroke();
+    if(Math.round(hv)%30===0) txt(g,fmt3(hv),hx,arcY+6,'#4a6a82','600 9px ui-monospace,Menlo,monospace','center');
+  }
+  g.restore();
+  var hdx=clamp(cx+ang180(ac.hdg-P.crs)*(w*0.0046),w*0.19,w*0.81);
+  g.beginPath(); g.moveTo(hdx,arcY-4); g.lineTo(hdx-5,arcY-12); g.lineTo(hdx+5,arcY-12); g.closePath();
+  g.fillStyle='#eaf6ff'; g.fill();
+  }
+  // lateral deviation scale along the bottom
+  if(!(opts&&opts.plate)){
+    var dy2=h-16, dsp=Math.min(26,w*0.03);
+    for(var dd=-2;dd<=2;dd++){
+      g.beginPath(); g.arc(cx+dd*dsp,dy2,dd?2.2:3.4,0,TAU);
+      g.strokeStyle='#2b4a63'; g.lineWidth=1; g.stroke();
+    }
+    var dvx=cx+clamp(d.locDots,-2.3,2.3)*dsp;
+    g.beginPath(); g.moveTo(dvx,dy2-8); g.lineTo(dvx+5,dy2); g.lineTo(dvx,dy2+8); g.lineTo(dvx-5,dy2); g.closePath();
+    g.fillStyle=S.ap.loc?'#45e08a':'#ff57d8'; g.fill();
+  }
+  // north arrow + wind
+  var nx=w-34, ny=38;
+  g.save(); g.translate(nx,ny); g.rotate(-(P.crs)*D2R);
+  g.beginPath(); g.moveTo(0,-14); g.lineTo(5,6); g.lineTo(0,2); g.lineTo(-5,6); g.closePath();
+  g.fillStyle='#4a6a82'; g.fill(); g.restore();
+  txt(g,'N',nx,ny+22,'#4a6a82','600 10px system-ui','center');
+  var wx=w-34, wy=h-104;
+  g.save(); g.translate(wx,wy); g.rotate((S.wind.dir+180-P.crs)*D2R);
+  var L=Math.min(22,6+S.windNow*0.5);
+  g.beginPath(); g.moveTo(0,-L); g.lineTo(0,L); g.lineTo(-4,L-7); g.moveTo(0,L); g.lineTo(4,L-7);
+  g.strokeStyle='#35e0ff'; g.lineWidth=1.6; g.stroke(); g.restore();
+  txt(g,fmt3(S.wind.dir)+'/'+Math.round(S.windNow),wx,wy+30,'#35e0ff','600 10px ui-monospace,Menlo,monospace','center');
+  // trail
+  if(!plate&&S.trail.length>1){
+    g.beginPath();
+    for(var k=0;k<S.trail.length;k++){ var p=S.trail[k]; if(k)g.lineTo(X(p.e),Y(p.n)); else g.moveTo(X(p.e),Y(p.n)); }
+    g.strokeStyle='rgba(53,224,255,0.45)'; g.lineWidth=1.4; g.stroke();
+  }
+  // predictor (60 s curved)
+  var ph=ac.hdg, pn=ac.n, pe=ac.e, T=Math.max(plate?ac.ias:tas(),70), wv=windVec(), om=1091*Math.tan(ac.bank*D2R)/T;
+  g.beginPath(); g.moveTo(X(pe),Y(pn));
+  for(var s=0;s<60;s+=2){
+    ph=n360(ph+om*2);
+    var th=(ph-P.crs)*D2R;
+    pn-=(T*Math.cos(th)+wv[0])/3600*2; pe+=(T*Math.sin(th)+wv[1])/3600*2;
+    g.lineTo(X(pe),Y(pn));
+  }
+  g.strokeStyle='rgba(69,224,138,0.5)'; g.setLineDash([3,4]); g.lineWidth=1.3; g.stroke(); g.setLineDash([]);
+  // aircraft
+  g.save(); g.translate(X(ac.e),Y(ac.n)); g.rotate((ac.hdg-P.crs+180)*D2R);
+  g.beginPath(); g.moveTo(0,-11); g.lineTo(8,8); g.lineTo(0,4); g.lineTo(-8,8); g.closePath();
+  g.fillStyle='#eaf6ff'; g.fill(); g.strokeStyle='#0a1a24'; g.lineWidth=1; g.stroke();
+  g.restore();
+  if(plate){ txt(g,'START  '+Math.round(ac.alt)+' ft  '+fmt3(ac.hdg)+'°',X(ac.e)+14,Y(ac.n),'#9cc0d6','600 10px ui-monospace,Menlo,monospace'); }
+  // HUD text
+  if(!plate){
+    var v=velocity();
+    var rows=[['DME',d.dme.toFixed(1)+' nm'],['ALT',Math.round(ac.alt)+' ft'],
+      ['GS',Math.round(v.gs)+' kt'],['TRK',fmt3(v.trk)+'°'],
+      ['LOC',(d.locDots>0?'R ':'L ')+Math.abs(d.locDots).toFixed(1)+' dot'],
+      ['GP',(d.gsDots>0?'HI ':'LO ')+Math.abs(d.gsDots).toFixed(1)+' dot']];
+    g.fillStyle='rgba(6,16,23,0.78)'; g.fillRect(8,h-96,116,88);
+    g.strokeStyle='#1b2e40'; g.strokeRect(8,h-96,116,88);
+    rows.forEach(function(r,i){
+      txt(g,r[0],16,h-82+i*14,'#5d7e96','600 10px system-ui');
+      txt(g,r[1],116,h-82+i*14,'#dce9f5','600 11px ui-monospace,Menlo,monospace','right');
+    });
+  }
+  if(S.paused&&S.flying&&!plate) txt(g,'PAUSED',w/2,h/2,'rgba(255,179,64,0.75)','800 22px system-ui','center');
+}
+
+/* ============================ profile ============================ */
+function drawProfile(cv,plate){
+  var f=fit(cv), g=f.g, w=f.w, h=f.h, P=S.proc, ac=S.ac;
+  var range=plate?Math.max(S.start.dist+2,S.proc.faf+4):S.zoom;
+  var top=Math.max(S.start.alt+600,P.elev+Math.tan(P.gs*D2R)*range*FTNM+400), bot=P.elev-150;
+  var X=function(n){return 42+(w-56)*(1-n/range);}, Y=function(a){return h-22-(h-38)*(a-bot)/(top-bot);};
+  g.clearRect(0,0,w,h); g.fillStyle='#050d14'; g.fillRect(0,0,w,h);
+  // ground
+  g.fillStyle='#0d1a16'; g.fillRect(0,Y(P.elev),w,h-Y(P.elev));
+  g.strokeStyle='#27443a'; g.beginPath(); g.moveTo(0,Y(P.elev)); g.lineTo(w,Y(P.elev)); g.stroke();
+  // altitude grid
+  var stepA=top-bot>6000?2000:1000;
+  for(var a=Math.ceil(bot/stepA)*stepA;a<top;a+=stepA){
+    g.beginPath(); g.moveTo(40,Y(a)); g.lineTo(w-8,Y(a));
+    g.strokeStyle='#112434'; g.lineWidth=1; g.stroke();
+    txt(g,a>=1000?(a/1000)+'k':String(a),36,Y(a),'#2e5069','10px ui-monospace,Menlo,monospace','right');
+  }
+  // distance ticks
+  for(var n=0;n<=range;n+=2){ txt(g,String(n),X(n),h-10,'#2e5069','10px ui-monospace,Menlo,monospace','center'); }
+  // glidepath
+  g.beginPath(); g.moveTo(X(0),Y(P.elev));
+  g.lineTo(X(range),Y(P.elev+Math.tan(P.gs*D2R)*range*FTNM));
+  g.strokeStyle='#ff57d8'; g.lineWidth=1.6; g.stroke();
+  // half-scale GS envelope
+  [0.7,-0.7].forEach(function(dv){
+    g.beginPath(); g.moveTo(X(0),Y(P.elev));
+    g.lineTo(X(range),Y(P.elev+Math.tan((P.gs+dv)*D2R)*range*FTNM));
+    g.strokeStyle='rgba(255,87,216,0.22)'; g.setLineDash([4,4]); g.lineWidth=1; g.stroke(); g.setLineDash([]);
+  });
+  // minimums
+  g.beginPath(); g.moveTo(40,Y(P.elev+P.min)); g.lineTo(w-8,Y(P.elev+P.min));
+  g.strokeStyle='#ffb340'; g.setLineDash([6,4]); g.lineWidth=1.2; g.stroke(); g.setLineDash([]);
+  txt(g,'DA '+Math.round(P.elev+P.min)+' ft',w-12,Y(P.elev+P.min)-9,'#ffb340','600 10px system-ui','right');
+  // FAF
+  g.beginPath(); g.moveTo(X(P.faf),Y(bot)); g.lineTo(X(P.faf),22);
+  g.strokeStyle='rgba(255,179,64,0.25)'; g.lineWidth=1; g.stroke();
+  // trail + aircraft
+  if(S.trail.length>1){
+    g.beginPath();
+    for(var k=0;k<S.trail.length;k++){ var p=S.trail[k]; if(k)g.lineTo(X(p.n),Y(p.alt)); else g.moveTo(X(p.n),Y(p.alt)); }
+    g.strokeStyle='rgba(53,224,255,0.5)'; g.lineWidth=1.4; g.stroke();
+  }
+  g.beginPath(); g.arc(X(ac.n),Y(ac.alt),4.5,0,TAU); g.fillStyle='#eaf6ff'; g.fill();
+  txt(g,P.gs.toFixed(1)+'° glidepath',48,22,'#80506f','600 10px system-ui');
+}
+
+/* ============================ attitude ============================ */
+function drawADI(cv){
+  var f=fit(cv), g=f.g, w=f.w, h=f.h, ac=S.ac, v=velocity();
+  g.clearRect(0,0,w,h); g.fillStyle='#070f16'; g.fillRect(0,0,w,h);
+  var cx=w/2, cy=h/2+4, R=Math.min(w,h)/2-12;
+  var pitch=Math.atan2(ac.vs/60,Math.max(v.gs,60)*FTNM/3600)*R2D;
+  g.save();
+  g.beginPath(); g.arc(cx,cy,R,0,TAU); g.clip();
+  g.translate(cx,cy); g.rotate(-ac.bank*D2R); g.translate(0,pitch*4);
+  g.fillStyle='#1d4e74'; g.fillRect(-R*2,-R*3,R*4,R*3);
+  g.fillStyle='#4a3318'; g.fillRect(-R*2,0,R*4,R*3);
+  g.strokeStyle='#dce9f5'; g.lineWidth=1.6; g.beginPath(); g.moveTo(-R*1.3,0); g.lineTo(R*1.3,0); g.stroke();
+  for(var p=-20;p<=20;p+=5){
+    if(!p) continue;
+    var y=-p*4, len=p%10===0?R*0.46:R*0.24;
+    g.beginPath(); g.moveTo(-len/2,y); g.lineTo(len/2,y);
+    g.strokeStyle='rgba(220,233,245,0.65)'; g.lineWidth=1; g.stroke();
+    if(p%10===0) txt(g,String(Math.abs(p)),len/2+5,y,'rgba(220,233,245,0.6)','9px ui-monospace,Menlo,monospace');
+  }
+  g.restore();
+  // bank scale
+  g.save(); g.translate(cx,cy);
+  [-30,-20,-10,0,10,20,30].forEach(function(b){
+    g.save(); g.rotate(b*D2R);
+    g.beginPath(); g.moveTo(0,-R); g.lineTo(0,-R+(b===0?9:6));
+    g.strokeStyle='#6d93ab'; g.lineWidth=b===0?2:1; g.stroke(); g.restore();
+  });
+  g.save(); g.rotate(-ac.bank*D2R);
+  g.beginPath(); g.moveTo(0,-R+10); g.lineTo(-5,-R+19); g.lineTo(5,-R+19); g.closePath();
+  g.fillStyle='#ffb340'; g.fill(); g.restore();
+  // aircraft reference
+  g.strokeStyle='#ffe08a'; g.lineWidth=2.4;
+  g.beginPath(); g.moveTo(-28,0); g.lineTo(-10,0); g.moveTo(10,0); g.lineTo(28,0);
+  g.moveTo(0,0); g.lineTo(0,5); g.stroke();
+  // flight director
+  if(S.ap.master){
+    var fdx=clamp(ang180(S.ap.hdgBug-ac.hdg)*0.8,-34,34);
+    if(S.ap.loc){ fdx=clamp(-devs().loc*8,-34,34); }
+    var fdy=clamp(-(S.ac.vsCmd-S.ac.vs)/60,-30,30);
+    g.strokeStyle='#ff57d8'; g.lineWidth=2;
+    g.beginPath(); g.moveTo(fdx,-R*0.62); g.lineTo(fdx,R*0.62); g.stroke();
+    g.beginPath(); g.moveTo(-R*0.62,fdy); g.lineTo(R*0.62,fdy); g.stroke();
+  }
+  g.restore();
+  ring(g,cx,cy,R,'#1b2e40',1.4);
+  txt(g,Math.round(ac.bank)+'° bank',10,h-12,'#44627a','600 10px system-ui');
+  txt(g,(pitch>=0?'+':'')+pitch.toFixed(1)+'° path',w-10,h-12,'#44627a','600 10px system-ui','right');
+}
+
+/* ============================ HSI ============================ */
+function drawHSI(cv){
+  var f=fit(cv), g=f.g, w=f.w, h=f.h, ac=S.ac, P=S.proc, d=devs(), v=velocity();
+  g.clearRect(0,0,w,h); g.fillStyle='#070f16'; g.fillRect(0,0,w,h);
+  var cx=w/2, cy=h/2+10, R=Math.min(w/2,h/2)-26;
+  // compass card
+  g.save(); g.translate(cx,cy); g.rotate(-ac.hdg*D2R);
+  for(var a=0;a<360;a+=5){
+    var maj=a%30===0, len=maj?10:5;
+    g.save(); g.rotate(a*D2R);
+    g.beginPath(); g.moveTo(0,-R); g.lineTo(0,-R+len);
+    g.strokeStyle=maj?'#9cc0d6':'#44627a'; g.lineWidth=maj?1.6:1; g.stroke();
+    if(maj){
+      g.save(); g.translate(0,-R+22);
+      var lbl=a===0?'N':a===90?'E':a===180?'S':a===270?'W':String(a/10);
+      txt(g,lbl,0,0,'#9cc0d6','600 10px system-ui','center');
+      g.restore();
+    }
+    g.restore();
+  }
+  // course pointer
+  var crsRel=(P.crs+P.off)-ac.hdg;
+  g.save(); g.rotate(crsRel*D2R);
+  g.strokeStyle='#ff57d8'; g.lineWidth=2.4;
+  g.beginPath(); g.moveTo(0,-R+12); g.lineTo(0,-R*0.46); g.moveTo(0,R*0.46); g.lineTo(0,R-12); g.stroke();
+  g.beginPath(); g.moveTo(0,-R+6); g.lineTo(-6,-R+16); g.lineTo(6,-R+16); g.closePath(); g.fillStyle='#ff57d8'; g.fill();
+  // CDI dots
+  for(var i=-2;i<=2;i++){ if(!i) continue;
+    g.beginPath(); g.arc(i*R*0.2,0,2.4,0,TAU); g.strokeStyle='#8fb4cc'; g.lineWidth=1; g.stroke(); }
+  // CDI bar
+  var bar=clamp(d.locDots,-2.2,2.2)*R*0.2;
+  g.beginPath(); g.moveTo(bar,-R*0.44); g.lineTo(bar,R*0.44);
+  g.strokeStyle=S.ap.loc?'#45e08a':'#ff57d8'; g.lineWidth=3.2; g.stroke();
+  g.restore();
+  // heading bug
+  g.save(); g.rotate((S.ap.hdgBug-ac.hdg)*D2R);
+  g.fillStyle='#35e0ff';
+  g.beginPath(); g.moveTo(-6,-R-1); g.lineTo(6,-R-1); g.lineTo(4,-R+7); g.lineTo(-4,-R+7); g.closePath(); g.fill();
+  g.restore();
+  // aircraft
+  g.strokeStyle='#eaf6ff'; g.lineWidth=2;
+  g.beginPath(); g.moveTo(0,-10); g.lineTo(0,10); g.moveTo(-8,-2); g.lineTo(8,-2); g.moveTo(-4,7); g.lineTo(4,7); g.stroke();
+  g.restore();
+  // lubber line
+  g.beginPath(); g.moveTo(cx,cy-R-10); g.lineTo(cx-5,cy-R-19); g.lineTo(cx+5,cy-R-19); g.closePath();
+  g.fillStyle='#ffb340'; g.fill();
+  // GS scale (right)
+  var gx=cx+R+14, gy0=cy-R*0.62, gy1=cy+R*0.62;
+  g.beginPath(); g.moveTo(gx,gy0); g.lineTo(gx,gy1); g.strokeStyle='#2b4a63'; g.lineWidth=1; g.stroke();
+  for(var j=-2;j<=2;j++){
+    var yy=cy+j*(gy1-cy)/2;
+    g.beginPath(); g.arc(gx,yy,j===0?0.1:2.2,0,TAU);
+    g.strokeStyle=j===0?'#8fb4cc':'#8fb4cc'; g.lineWidth=1; g.stroke();
+    if(j===0){ g.beginPath(); g.moveTo(gx-7,yy); g.lineTo(gx+7,yy); g.strokeStyle='#8fb4cc'; g.stroke(); }
+  }
+  var dy=cy+clamp(d.gsDots,-2.1,2.1)*(gy1-cy)/2;
+  g.beginPath(); g.moveTo(gx,dy-6); g.lineTo(gx+6,dy); g.lineTo(gx,dy+6); g.lineTo(gx-6,dy); g.closePath();
+  g.fillStyle=S.ap.gs?'#45e08a':'#ff57d8'; g.fill();
+  txt(g,'GS',gx,gy0-12,'#44627a','600 9px system-ui','center');
+  // digital boxes
+  g.fillStyle='#0b1a26'; g.fillRect(cx-30,6,60,20); g.strokeStyle='#2b4a63'; g.strokeRect(cx-30,6,60,20);
+  txt(g,fmt3(ac.hdg)+'°',cx,17,'#eaf6ff','650 13px ui-monospace,Menlo,monospace','center');
+  txt(g,'CRS '+fmt3(P.crs+P.off),10,34,'#ff57d8','600 10px ui-monospace,Menlo,monospace');
+  txt(g,'DME '+d.dme.toFixed(1),w-10,34,'#35e0ff','600 10px ui-monospace,Menlo,monospace','right');
+  var ann=[];
+  if(S.ap.master) ann.push('AP'); if(S.ap.hdg) ann.push('HDG'); if(S.ap.alt) ann.push('ALT');
+  if(S.ap.loc) ann.push('LOC'); else if(S.ap.armApp) ann.push('LOC armed');
+  if(S.ap.gs) ann.push('G/S');
+  txt(g,ann.join(' · ')||'MANUAL',cx,h-10,S.ap.master?'#45e08a':'#ffb340','600 10px system-ui','center');
+  txt(g,'TRK '+fmt3(v.trk),10,h-10,'#44627a','600 10px ui-monospace,Menlo,monospace');
+}
+
+/* ============================ tapes ============================ */
+function drawTape(cv){
+  var f=fit(cv), g=f.g, w=f.w, h=f.h, ac=S.ac;
+  g.clearRect(0,0,w,h); g.fillStyle='#070f16'; g.fillRect(0,0,w,h);
+  var tw=58, mid=h/2+5, top=24, bot=h-20;
+  function tape(x,val,step,unit,col,digits){
+    g.fillStyle='#09141d'; g.fillRect(x,top,tw,bot-top);
+    g.strokeStyle='#1b2e40'; g.strokeRect(x,top,tw,bot-top);
+    var pxPer=(bot-top)/(step*6);
+    g.save(); g.beginPath(); g.rect(x,top,tw,bot-top); g.clip();
+    var base=Math.round(val/step)*step;
+    for(var k=-4;k<=4;k++){
+      var v=base+k*step, y=mid-(v-val)*pxPer;
+      g.beginPath(); g.moveTo(x,y); g.lineTo(x+7,y); g.strokeStyle='#2b4a63'; g.lineWidth=1; g.stroke();
+      txt(g,String(Math.round(v)),x+11,y,'#6d93ab','10px ui-monospace,Menlo,monospace');
+    }
+    g.restore();
+    g.fillStyle='#0f2432'; g.fillRect(x+1,mid-11,tw-2,22);
+    g.strokeStyle=col; g.lineWidth=1.4; g.strokeRect(x+1,mid-11,tw-2,22);
+    txt(g,digits?val.toFixed(digits):String(Math.round(val)),x+tw-5,mid,'#eaf6ff','650 13px ui-monospace,Menlo,monospace','right');
+  }
+  tape(8,ac.ias,20,'IAS kt','#35e0ff');
+  tape(w-tw-70,ac.alt,500,'ALT ft','#45e08a');
+  // VSI
+  var vx=w-52, vy=mid, vh=(bot-top)/2-6;
+  g.strokeStyle='#1b2e40'; g.beginPath(); g.moveTo(vx,vy-vh); g.lineTo(vx,vy+vh); g.stroke();
+  [-2,-1,0,1,2].forEach(function(k){
+    var y=vy-k*vh/2;
+    g.beginPath(); g.moveTo(vx,y); g.lineTo(vx+(k===0?10:6),y); g.strokeStyle='#2b4a63'; g.stroke();
+    if(k!==0) txt(g,String(Math.abs(k)),vx+13,y,'#44627a','9px ui-monospace,Menlo,monospace');
+  });
+  var vy2=vy-clamp(ac.vs/1000,-2.1,2.1)*vh/2;
+  g.beginPath(); g.moveTo(vx-2,vy); g.lineTo(vx+24,vy2);
+  g.strokeStyle=ac.vs<-1200?'#ff5a63':'#ffb340'; g.lineWidth=2.2; g.stroke();
+  txt(g,(ac.vs>0?'+':'')+Math.round(ac.vs/10)*10,vx+12,h-7,'#ffb340','600 10px ui-monospace,Menlo,monospace','center');
+  txt(g,'VS',vx+12,top-8,'#44627a','600 9px system-ui','center');
+  // selected values
+  txt(g,'SEL '+Math.round(S.ap.spdSel),8,h-7,'#35e0ff','600 9px ui-monospace,Menlo,monospace');
+  txt(g,'SEL '+Math.round(S.ap.altSel),w-tw-70,h-7,'#45e08a','600 9px ui-monospace,Menlo,monospace');
+}
+
+/* ============================ plate preview ============================ */
+function drawPlate(){
+  var cv=$('pmap'); if(!cv) return;
+  var range=Math.max(S.start.dist+2,S.proc.faf+4);
+  drawPlan(cv,{range:range,plate:true});
+  var f=fit(cv), g=f.g, w=f.w, h=f.h, P=S.proc;
+  var rows=[['Course',fmt3(P.crs+P.off)+'° ('+(P.off?(P.off>0?'+':'')+P.off+'° offset':'aligned')+')'],
+            ['Glidepath',P.gs.toFixed(1)+'° · '+Math.round(Math.tan(P.gs*D2R)*FTNM/60*(S.start.ias*0.98))+' fpm at '+S.start.ias+' kt'],
+            ['Threshold',Math.round(P.elev)+' ft'],
+            ['Decision alt',Math.round(P.elev+P.min)+' ft ('+P.min+' ft agl)'],
+            ['FAF',P.faf.toFixed(1)+' nm · '+Math.round(P.elev+Math.tan(P.gs*D2R)*P.faf*FTNM)+' ft']];
+  var bw=226, bh=rows.length*15+16, bx=10, by=10;
+  g.fillStyle='rgba(6,16,23,0.82)'; g.fillRect(bx,by,bw,bh);
+  g.strokeStyle='#1b2e40'; g.strokeRect(bx,by,bw,bh);
+  rows.forEach(function(r,i){
+    txt(g,r[0],bx+9,by+14+i*15,'#5d7e96','600 10px system-ui');
+    txt(g,r[1],bx+bw-9,by+14+i*15,'#dce9f5','600 10px ui-monospace,Menlo,monospace','right');
+  });
+  // step-down table
+  var sx=w-168, sy=h-16-5*14-16;
+  g.fillStyle='rgba(6,16,23,0.82)'; g.fillRect(sx,sy,158,5*14+16);
+  g.strokeStyle='#1b2e40'; g.strokeRect(sx,sy,158,5*14+16);
+  txt(g,'ON-PATH ALTITUDES',sx+8,sy+12,'#5d7e96','600 9px system-ui');
+  [2,4,6,8,10].forEach(function(n,i){
+    txt(g,n+' nm',sx+8,sy+28+i*14,'#6d93ab','600 10px ui-monospace,Menlo,monospace');
+    txt(g,Math.round(P.elev+Math.tan(P.gs*D2R)*n*FTNM)+' ft',sx+150,sy+28+i*14,'#ff57d8','600 10px ui-monospace,Menlo,monospace','right');
+  });
+}
+
+/* ============================ debrief render ============================ */
+function devColor(v){ v=Math.abs(v); return v<0.5?'#45e08a':v<1.2?'#ffb340':'#ff5a63'; }
+function renderDebrief(g,w,h){
+  var P=S.proc, log=S.log, sc=S.score;
+  g.fillStyle='#050d14'; g.fillRect(0,0,w,h);
+  txt(g,'APPROACH — INSTRUMENT FLIGHT LAB',22,26,'#dce9f5','700 15px system-ui');
+  txt(g,(sc?sc.preset:PRESETS[S.preset].name)+'  ·  '+new Date().toISOString().slice(0,10),22,46,'#5d7e96','600 11px system-ui');
+  if(sc){
+    txt(g,sc.grade,w-24,40,devColor(sc.avgL),'800 36px system-ui','right');
+    txt(g,sc.score+' / 100',w-24,62,'#8fb4cc','600 12px ui-monospace,Menlo,monospace','right');
+  }
+  if(!log.length){ txt(g,'No approach logged yet — fly one first.',22,h/2,'#5d7e96','600 13px system-ui'); return; }
+  var maxN=0, maxE=0.6;
+  log.forEach(function(r){ maxN=Math.max(maxN,r.n); maxE=Math.max(maxE,Math.abs(r.e)); });
+  maxN=Math.max(maxN,P.faf+1); maxE=Math.max(maxE,1.2);
+  // ---- panel A: plan ----
+  var ax=22, ay=74, aw=Math.max(180,w*0.40), ah=h-ay-32;
+  g.strokeStyle='#17293a'; g.strokeRect(ax,ay,aw,ah);
+  txt(g,'PLAN · lateral track',ax+10,ay+16,'#5d7e96','700 10px system-ui');
+  var AX=function(e){return ax+aw/2+e/maxE*(aw/2-26);}, AY=function(n){return ay+26+(ah-50)*(n/maxN);};
+  [[2.5,'#3a1f36'],[-2.5,'#3a1f36']].forEach(function(b){
+    g.beginPath(); g.moveTo(AX(0),AY(0));
+    g.lineTo(AX(-Math.tan((P.off+b[0])*D2R)*maxN),AY(maxN));
+    g.strokeStyle=b[1]; g.setLineDash([4,4]); g.lineWidth=1; g.stroke(); g.setLineDash([]);
+  });
+  g.beginPath(); g.moveTo(AX(0),AY(0)); g.lineTo(AX(-Math.tan(P.off*D2R)*maxN),AY(maxN));
+  g.strokeStyle='#ff57d8'; g.lineWidth=1.4; g.stroke();
+  g.lineWidth=2.4;
+  for(var i=1;i<log.length;i++){
+    g.beginPath(); g.moveTo(AX(log[i-1].e),AY(log[i-1].n)); g.lineTo(AX(log[i].e),AY(log[i].n));
+    g.strokeStyle=devColor(log[i].loc); g.stroke();
+  }
+  g.fillStyle='#8fb4cc'; g.fillRect(AX(0)-3,AY(0)-10,6,10);
+  txt(g,'THR',AX(0)+9,AY(0)-5,'#6d93ab','600 10px system-ui');
+  txt(g,'±'+maxE.toFixed(1)+' nm',ax+aw-10,ay+ah-10,'#2e5069','600 10px system-ui','right');
+  // ---- panel B: profile ----
+  var bx=ax+aw+18, bw=w-bx-22, bh=(h-ay-44)/2, by=ay;
+  g.strokeStyle='#17293a'; g.strokeRect(bx,by,bw,bh);
+  txt(g,'PROFILE · glidepath',bx+10,by+16,'#5d7e96','700 10px system-ui');
+  var topA=P.elev+Math.tan(P.gs*D2R)*maxN*FTNM+600;
+  log.forEach(function(r){ topA=Math.max(topA,r.alt+200); });
+  var BX=function(n){return bx+16+(bw-30)*(1-n/maxN);},
+      BY=function(a){return by+bh-20-(bh-44)*(a-P.elev+100)/(topA-P.elev+100);};
+  g.fillStyle='#0d1a16'; g.fillRect(bx+1,BY(P.elev),bw-2,by+bh-BY(P.elev)-1);
+  g.beginPath(); g.moveTo(BX(0),BY(P.elev)); g.lineTo(BX(maxN),BY(P.elev+Math.tan(P.gs*D2R)*maxN*FTNM));
+  g.strokeStyle='#ff57d8'; g.lineWidth=1.4; g.stroke();
+  g.beginPath(); g.moveTo(BX(0),BY(P.elev+P.min)); g.lineTo(BX(maxN),BY(P.elev+P.min));
+  g.strokeStyle='#ffb340'; g.setLineDash([5,4]); g.lineWidth=1; g.stroke(); g.setLineDash([]);
+  g.lineWidth=2.4;
+  for(var j=1;j<log.length;j++){
+    g.beginPath(); g.moveTo(BX(log[j-1].n),BY(log[j-1].alt)); g.lineTo(BX(log[j].n),BY(log[j].alt));
+    g.strokeStyle=devColor(log[j].gs); g.stroke();
+  }
+  txt(g,Math.round(topA)+' ft',bx+bw-10,by+26,'#2e5069','600 10px system-ui','right');
+  // ---- panel C: deviation ----
+  var cy=by+bh+14, ch=bh;
+  g.strokeStyle='#17293a'; g.strokeRect(bx,cy,bw,ch);
+  txt(g,'DEVIATION · CDI dots vs distance',bx+10,cy+16,'#5d7e96','700 10px system-ui');
+  var CX=function(n){return bx+16+(bw-30)*(1-n/maxN);},
+      CY=function(d){return cy+ch/2+10-clamp(d,-2.5,2.5)*(ch-56)/5;};
+  [-2,-1,0,1,2].forEach(function(k){
+    g.beginPath(); g.moveTo(bx+16,CY(k)); g.lineTo(bx+bw-14,CY(k));
+    g.strokeStyle=k===0?'#2b4a63':'#132636'; g.lineWidth=1; g.stroke();
+    txt(g,(k>0?'+':'')+k,bx+12,CY(k),'#2e5069','9px ui-monospace,Menlo,monospace','right');
+  });
+  function poly(key,col){
+    g.beginPath();
+    for(var i2=0;i2<log.length;i2++){ var p=log[i2];
+      if(i2) g.lineTo(CX(p.n),CY(p[key])); else g.moveTo(CX(p.n),CY(p[key])); }
+    g.strokeStyle=col; g.lineWidth=1.8; g.stroke();
+  }
+  poly('loc','#35e0ff'); poly('gs','#ffb340');
+  txt(g,'■ localiser',bx+bw-150,cy+16,'#35e0ff','600 10px system-ui');
+  txt(g,'■ glideslope',bx+bw-78,cy+16,'#ffb340','600 10px system-ui');
+  if(sc){
+    txt(g,'mean '+sc.avgL.toFixed(2)+' / '+sc.avgG.toFixed(2)+' dot  ·  worst '+sc.maxL.toFixed(2)+' / '+sc.maxG.toFixed(2)+' dot  ·  '+sc.samples+' s inside the FAF',
+      bx+16,cy+ch-12,'#5d7e96','600 10px system-ui');
+  }
+  txt(g,'jccl.me/playground — Approach · wind '+fmt3(S.wind.dir)+'/'+S.wind.spd+(S.wind.gust?'G'+(S.wind.spd+S.wind.gust):'')+' · '+P.gs.toFixed(1)+'° · DA '+Math.round(P.elev+P.min)+' ft',
+    22,h-12,'#2e5069','600 10px system-ui');
+}
+function drawDebrief(){
+  var cv=$('dbr'); if(!cv) return;
+  var f=fit(cv); renderDebrief(f.g,f.w,f.h);
+}
+function fillDebrief(){
+  var sc=S.score;
+  $('dGrade').textContent=sc?sc.grade:'—';
+  $('dGrade').style.color=sc?devColor(sc.avgL):'#415a70';
+  $('dVerdict').textContent=sc?sc.verdict:'No approach flown yet — fly one, then come back.';
+  $('dStats').innerHTML=sc?statCards([['Score',sc.score+' / 100'],['Mean LOC',sc.avgL.toFixed(2)+' dot'],
+    ['Mean GS',sc.avgG.toFixed(2)+' dot'],['Worst LOC',sc.maxL.toFixed(2)+' dot'],
+    ['Worst GS',sc.maxG.toFixed(2)+' dot'],['Groundspeed',sc.gsKt+' kt']]):'';
+  var b=bests(), keys=Object.keys(b);
+  $('dBests').innerHTML=keys.length?keys.map(function(k){
+    return '<div>'+k+' — <b style="color:#45e08a">'+b[k].grade+'</b> · '+b[k].score+'/100 <span style="color:#2e5069">'+b[k].date+'</span></div>';
+  }).join(''):'Nothing saved yet. Scores are kept in this browser only.';
+}
+
+/* ============================ exports ============================ */
+function dl(name,url){
+  var a=document.createElement('a'); a.href=url; a.download=name;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ document.body.removeChild(a); },60);
+}
+function exportPNG(){
+  var cv=document.createElement('canvas'); cv.width=1500; cv.height=940;
+  var g=cv.getContext('2d'); renderDebrief(g,1500,940);
+  var url=cv.toDataURL('image/png');
+  if(url.length<2000){ toast('Export failed'); return; }
+  dl('approach-debrief-'+new Date().toISOString().slice(0,10)+'.png',url);
+  toast('PNG exported ('+Math.round(url.length/1365)+' KB)');
+}
+function exportJSON(){
+  var data={app:'Approach — Instrument Flight Lab',exported:new Date().toISOString(),
+    scenario:PRESETS[S.preset]?PRESETS[S.preset].name:'custom',
+    procedure:S.proc,wind:S.wind,start:S.start,score:S.score,
+    columns:['t','n','e','alt','hdg','ias','vs','locDots','gsDots','gsKt'],samples:S.log};
+  var blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});
+  dl('approach-log-'+new Date().toISOString().slice(0,10)+'.json',URL.createObjectURL(blob));
+  toast('Log exported — '+S.log.length+' samples');
+}
+
+/* ============================ share / hash ============================ */
+function shareURL(){
+  var P=S.proc, st=S.start, W=S.wind;
+  var q=['c'+Math.round(P.crs),'o'+P.off,'e'+P.elev,'g'+P.gs,'m'+P.min,'f'+P.faf,
+         'd'+st.dist,'s'+st.side,'a'+st.alt,'i'+st.intercept,'v'+st.ias,
+         'wd'+W.dir,'ws'+W.spd,'wg'+W.gust].join('_');
+  return location.origin+location.pathname+'#'+q;
+}
+function readHash(){
+  var hs=(location.hash||'').replace(/^#/,''); if(!hs) return false;
+  var map={}, ok=false;
+  hs.split('_').forEach(function(tok){
+    var m=/^([a-z]{1,2})(-?[\d.]+)$/.exec(tok); if(m){ map[m[1]]=parseFloat(m[2]); ok=true; }
+  });
+  if(!ok) return false;
+  var P=S.proc, st=S.start, W=S.wind;
+  if(map.c!=null)P.crs=clamp(map.c,0,359); if(map.o!=null)P.off=clamp(map.o,-12,12);
+  if(map.e!=null)P.elev=clamp(map.e,0,9000); if(map.g!=null)P.gs=clamp(map.g,2,6);
+  if(map.m!=null)P.min=clamp(map.m,100,1200); if(map.f!=null)P.faf=clamp(map.f,3,14);
+  if(map.d!=null)st.dist=clamp(map.d,3,22); if(map.s!=null)st.side=clamp(map.s,-8,8);
+  if(map.a!=null)st.alt=clamp(map.a,500,12000); if(map.i!=null)st.intercept=clamp(map.i,-90,90);
+  if(map.v!=null)st.ias=clamp(map.v,80,240);
+  if(map.wd!=null)W.dir=clamp(map.wd,0,359); if(map.ws!=null)W.spd=clamp(map.ws,0,60);
+  if(map.wg!=null)W.gust=clamp(map.wg,0,25);
+  S.preset=-1; S.zoom=Math.max(8,Math.ceil(st.dist*1.3));
+  reposition(); formFromState();
+  return true;
+}
+function share(){
+  var u=shareURL();
+  try{ location.hash=u.split('#')[1]; }catch(e){}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(u).then(function(){ toast('Approach link copied'); },
+      function(){ toast('Link is in the address bar'); });
+  } else { toast('Link is in the address bar'); }
+}
+
+/* ============================ UI sync ============================ */
+function syncUI(){
+  $('vHdg').textContent=fmt3(S.ap.hdgBug);
+  $('vAlt').textContent=Math.round(S.ap.altSel);
+  $('vSpd').textContent=Math.round(S.ap.spdSel);
+  function cls(id,on,arm){
+    var el=$(id); el.classList.toggle('on',!!on); el.classList.toggle('arm',!!arm&&!on);
+  }
+  cls('mAP',S.ap.master); cls('mHDG',S.ap.hdg&&S.ap.master);
+  cls('mALT',S.ap.alt&&S.ap.master&&!S.ap.gs);
+  cls('mLOC',S.ap.loc,S.ap.armApp&&!S.ap.loc);
+  cls('mAPP',S.ap.gs,S.ap.armApp&&S.ap.armGs&&!S.ap.gs);
+  $('wDir').value=S.wind.dir; $('oDir').textContent=fmt3(S.wind.dir)+'°';
+  $('wSpd').value=S.wind.spd; $('oSpd').textContent=S.wind.spd;
+  $('wGst').value=S.wind.gust; $('oGst').textContent=S.wind.gust;
+  $('btnSound').textContent='Sound: '+(S.sound?'on':'off');
+}
+function formFromState(){
+  var P=S.proc, st=S.start;
+  var set=function(id,v,out,fmtf){ var el=$(id); if(!el) return; el.value=v; if(out)$(out).textContent=fmtf?fmtf(v):v; };
+  set('pCrs',P.crs,'oCrs',function(v){return fmt3(v)+'°';});
+  set('pOff',P.off,'oOff',function(v){return (v>0?'+':'')+v+'°';});
+  set('pElev',P.elev,'oElev',function(v){return v+' ft';});
+  set('pGs',P.gs,'oGs',function(v){return (+v).toFixed(1)+'°';});
+  set('pMin',P.min,'oMin',function(v){return v+' ft';});
+  set('pFaf',P.faf,'oFaf',function(v){return (+v).toFixed(1)+' nm';});
+  set('pDist',st.dist,'oDist',function(v){return (+v).toFixed(1)+' nm';});
+  set('pSide',st.side,'oSide',function(v){return (+v).toFixed(2)+' nm';});
+  set('pAlt0',st.alt,'oAlt0',function(v){return v+' ft';});
+  set('pInt',st.intercept,'oInt',function(v){return (v>0?'+':'')+v+'°';});
+  set('pIas',st.ias,'oIas',function(v){return v+' kt';});
+  var P2=S.proc;
+  $('pNote').textContent='At '+S.start.ias+' kt groundspeed a '+(+P2.gs).toFixed(1)+'° path needs about '
+    +Math.round(Math.tan(P2.gs*D2R)*FTNM/60*S.start.ias)+' fpm. Decision altitude '
+    +Math.round(P2.elev+P2.min)+' ft, reached about '
+    +(Math.tan(P2.gs*D2R)?(P2.min/(Math.tan(P2.gs*D2R)*FTNM)).toFixed(1):'—')+' nm out.';
+  syncUI();
+}
+
+/* ============================ modes ============================ */
+function setMode(m){
+  S.mode=m;
+  ['fly','proc','debrief'].forEach(function(k){
+    $('view'+(k==='fly'?'Fly':k==='proc'?'Proc':'Debrief')).classList.toggle('on',k===m);
+  });
+  Array.prototype.forEach.call($('tabs').children,function(b){ b.classList.toggle('on',b.dataset.mode===m); });
+  if(m==='proc') drawPlate();
+  if(m==='debrief'){ drawDebrief(); fillDebrief(); }
+}
+
+/* ============================ manual control ============================ */
+function manual(dt){
+  var k=S.keys, ac=S.ac;
+  if(k.faster) S.ap.spdSel=clamp(S.ap.spdSel+14*dt,80,240);
+  if(k.slower) S.ap.spdSel=clamp(S.ap.spdSel-14*dt,80,240);
+  if(S.ap.master) return;
+  if(k.left) ac.bankCmd=clamp(ac.bankCmd-34*dt,-30,30);
+  if(k.right) ac.bankCmd=clamp(ac.bankCmd+34*dt,-30,30);
+  if(k.up) ac.vsCmd=clamp(ac.vsCmd+700*dt,-1500,1500);
+  if(k.down) ac.vsCmd=clamp(ac.vsCmd-700*dt,-1500,1500);
+  ac.ias+=clamp(S.ap.spdSel-ac.ias,-0.08,0.08);
+}
+function disconnectAP(){
+  if(S.ap.master){
+    S.ap.master=false; S.ap.loc=false; S.ap.gs=false; S.ap.armApp=false;
+    S.ac.bankCmd=S.ac.bank; S.ac.vsCmd=S.ac.vs;
+    beep(420,0.22,'square',0.3); toast('Autopilot disconnected — you are flying');
+    syncUI();
+  }
+}
+
+/* ============================ loop ============================ */
+var last=0, acc=0;
+function frame(ts){
+  if(!last) last=ts;
+  var dt=Math.min(0.25,(ts-last)/1000); last=ts;
+  if(S.mode==='fly'){
+    if(!S.paused&&S.flying){
+      acc+=dt; var n=0;
+      while(acc>=1/50&&n<14){ manual(1/50); step(1/50); acc-=1/50; n++; }
+    }
+    drawPlan($('map')); drawProfile($('prof')); drawADI($('adi')); drawHSI($('hsi')); drawTape($('tape'));
+  } else if(S.mode==='proc'){ drawPlate(); }
+  requestAnimationFrame(frame);
+}
+
+/* ============================ wiring ============================ */
+function hold(btn,fn){
+  var tmr=null, iv=null;
+  var start=function(ev){ ev.preventDefault(); fn();
+    tmr=setTimeout(function(){ iv=setInterval(fn,70); },320); };
+  var stop=function(){ clearTimeout(tmr); clearInterval(iv); tmr=iv=null; };
+  btn.addEventListener('pointerdown',start);
+  ['pointerup','pointercancel','pointerleave'].forEach(function(e){ btn.addEventListener(e,stop); });
+}
+function wire(){
+  // tabs
+  Array.prototype.forEach.call($('tabs').children,function(b){
+    b.addEventListener('click',function(){ setMode(b.dataset.mode); });
+  });
+  // presets
+  var sel=$('selPreset');
+  PRESETS.forEach(function(p,i){ var o=document.createElement('option'); o.value=i; o.textContent=p.name; sel.appendChild(o); });
+  var oc=document.createElement('option'); oc.value='-1'; oc.textContent='Custom / shared'; sel.appendChild(oc);
+  sel.addEventListener('change',function(){
+    var i=+sel.value; if(i<0){ toast('Edit the numbers in Procedure'); setMode('proc'); return; }
+    applyPreset(i); setMode('fly'); toast(PRESETS[S.preset].name);
+  });
+  $('btnReset').addEventListener('click',function(){ reposition(); setMode('fly'); toast('Repositioned'); });
+  $('btnSound').addEventListener('click',function(){
+    S.sound=!S.sound; try{localStorage.setItem('approach_sound',S.sound?'1':'0');}catch(e){}
+    syncUI(); if(S.sound) beep(900,0.1,'sine');
+  });
+  $('btnShare').addEventListener('click',share);
+  // MCP
+  $('mAP').addEventListener('click',function(){
+    S.ap.master=!S.ap.master;
+    if(S.ap.master){ S.ap.hdg=true; S.ap.alt=true; S.ap.altSel=Math.round(S.ac.alt/100)*100; S.ap.hdgBug=Math.round(S.ac.hdg); beep(900,0.12,'sine'); toast('Autopilot engaged'); }
+    else { S.ap.loc=S.ap.gs=S.ap.armApp=false; S.ac.bankCmd=S.ac.bank; S.ac.vsCmd=S.ac.vs; toast('Hand flying'); }
+    syncUI();
+  });
+  $('mHDG').addEventListener('click',function(){
+    S.ap.master=true; S.ap.hdg=true; S.ap.loc=false; S.ap.armApp=false; S.ap.armGs=false;
+    toast('Heading mode — bug '+fmt3(S.ap.hdgBug)); syncUI();
+  });
+  $('mALT').addEventListener('click',function(){
+    S.ap.master=true; S.ap.alt=true; S.ap.gs=false; S.ap.altSel=Math.round(S.ac.alt/100)*100;
+    toast('Altitude hold '+S.ap.altSel+' ft'); syncUI();
+  });
+  $('mLOC').addEventListener('click',function(){
+    S.ap.master=true; S.ap.armApp=true; S.ap.armGs=false;
+    toast('Localiser armed'); syncUI();
+  });
+  $('mAPP').addEventListener('click',function(){
+    S.ap.master=true; S.ap.armApp=true; S.ap.armGs=true;
+    toast('Approach armed — LOC then G/S'); syncUI();
+  });
+  $('mGA').addEventListener('click',goAround);
+  // knobs
+  Array.prototype.forEach.call(document.querySelectorAll('.knob button'),function(b){
+    var k=b.dataset.k, d=+b.dataset.d;
+    hold(b,function(){
+      if(k==='hdg') S.ap.hdgBug=n360(S.ap.hdgBug+d);
+      if(k==='alt') S.ap.altSel=clamp(S.ap.altSel+d,0,14000);
+      if(k==='spd') S.ap.spdSel=clamp(S.ap.spdSel+d,80,240);
+      if(k==='hdg'&&S.ap.master){ S.ap.hdg=true; S.ap.loc=false; S.ap.armApp=S.ap.armApp; }
+      if(k==='alt'&&S.ap.master&&!S.ap.gs) S.ap.alt=true;
+      syncUI();
+    });
+  });
+  // wind
+  [['wDir','dir','oDir',function(v){return fmt3(v)+'°';}],
+   ['wSpd','spd','oSpd',function(v){return v;}],
+   ['wGst','gust','oGst',function(v){return v;}]].forEach(function(r){
+    $(r[0]).addEventListener('input',function(){
+      S.wind[r[1]]=+$(r[0]).value; $(r[2]).textContent=r[3](+$(r[0]).value);
+      if(!S.wind.gust) S.windNow=S.wind.spd;
+    });
+  });
+  // yoke
+  [['yL','left'],['yR','right'],['yUp','up'],['yDn','down']].forEach(function(r){
+    var b=$(r[0]);
+    b.addEventListener('pointerdown',function(e){ e.preventDefault(); audio(); disconnectAP(); S.keys[r[1]]=1; });
+    ['pointerup','pointercancel','pointerleave'].forEach(function(ev){ b.addEventListener(ev,function(){ S.keys[r[1]]=0; }); });
+  });
+  // zoom
+  $('zIn').addEventListener('click',function(){ S.zoom=clamp(S.zoom-2,4,26); });
+  $('zOut').addEventListener('click',function(){ S.zoom=clamp(S.zoom+2,4,26); });
+  // procedure form
+  var P=S.proc, st=S.start;
+  [['pCrs','proc','crs','oCrs',function(v){return fmt3(v)+'°';}],
+   ['pOff','proc','off','oOff',function(v){return (v>0?'+':'')+v+'°';}],
+   ['pElev','proc','elev','oElev',function(v){return v+' ft';}],
+   ['pGs','proc','gs','oGs',function(v){return (+v).toFixed(1)+'°';}],
+   ['pMin','proc','min','oMin',function(v){return v+' ft';}],
+   ['pFaf','proc','faf','oFaf',function(v){return (+v).toFixed(1)+' nm';}],
+   ['pDist','start','dist','oDist',function(v){return (+v).toFixed(1)+' nm';}],
+   ['pSide','start','side','oSide',function(v){return (+v).toFixed(2)+' nm';}],
+   ['pAlt0','start','alt','oAlt0',function(v){return v+' ft';}],
+   ['pInt','start','intercept','oInt',function(v){return (v>0?'+':'')+v+'°';}],
+   ['pIas','start','ias','oIas',function(v){return v+' kt';}]].forEach(function(r){
+    $(r[0]).addEventListener('input',function(){
+      var v=+$(r[0]).value; S[r[1]][r[2]]=v; $(r[3]).textContent=r[4](v);
+      S.preset=-1; $('selPreset').value='-1'; formFromState(); drawPlate();
+    });
+  });
+  $('pApply').addEventListener('click',function(){ reposition(); S.zoom=Math.max(8,Math.ceil(S.start.dist*1.3)); setMode('fly'); toast('Procedure loaded — fly it'); });
+  $('pSave').addEventListener('click',function(){
+    try{ localStorage.setItem('approach_plate_v1',JSON.stringify({proc:S.proc,start:S.start,wind:S.wind})); toast('Plate saved in this browser'); }
+    catch(e){ toast('Could not save'); }
+  });
+  $('pLoad').addEventListener('click',function(){
+    try{
+      var raw=localStorage.getItem('approach_plate_v1'); if(!raw){ toast('No saved plate yet'); return; }
+      var o=JSON.parse(raw);
+      if(o.proc) S.proc=o.proc; if(o.start) S.start=o.start; if(o.wind) S.wind=o.wind;
+      S.preset=-1; reposition(); formFromState(); drawPlate(); toast('Saved plate loaded');
+    }catch(e){ toast('Could not load'); }
+  });
+  // debrief
+  $('dPng').addEventListener('click',exportPNG);
+  $('dJson').addEventListener('click',function(){ if(!S.log.length){ toast('Fly an approach first'); return; } exportJSON(); });
+  $('dAgain').addEventListener('click',function(){ reposition(); setMode('fly'); });
+  $('rDebrief').addEventListener('click',function(){ $('result').classList.remove('on'); setMode('debrief'); });
+  $('rAgain').addEventListener('click',function(){ $('result').classList.remove('on'); reposition(); setMode('fly'); });
+  $('result').addEventListener('click',function(e){ if(e.target===$('result')) $('result').classList.remove('on'); });
+  // keyboard
+  var KEYMAP={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',BracketRight:'faster',BracketLeft:'slower'};
+  window.addEventListener('keydown',function(e){
+    var t=e.target, tag=t&&t.tagName;
+    // never steal typing or the keys that operate a focused control
+    if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
+    if(tag==='BUTTON'&&(e.code==='Space'||e.code==='Enter')) return;
+    audio();
+    if(KEYMAP[e.code]){
+      if(e.code.indexOf('Arrow')===0) disconnectAP();
+      S.keys[KEYMAP[e.code]]=1; e.preventDefault(); return;
+    }
+    var k=e.key.toLowerCase();
+    if(k==='a'){ $('mAP').click(); e.preventDefault(); }
+    else if(k==='v'){ $('mAPP').click(); e.preventDefault(); }
+    else if(k==='l'){ $('mLOC').click(); e.preventDefault(); }
+    else if(k==='h'){ $('mHDG').click(); e.preventDefault(); }
+    else if(k==='g'){ goAround(); e.preventDefault(); }
+    else if(k==='p'||e.code==='Space'){ S.paused=!S.paused; toast(S.paused?'Paused':'Running'); e.preventDefault(); }
+    else if(k==='r'){ reposition(); toast('Repositioned'); e.preventDefault(); }
+    else if(k==='1'||k==='2'||k==='3'){ setMode(k==='1'?'fly':k==='2'?'proc':'debrief'); e.preventDefault(); }
+  });
+  window.addEventListener('keyup',function(e){ if(KEYMAP[e.code]) S.keys[KEYMAP[e.code]]=0; });
+  window.addEventListener('blur',function(){ S.keys={}; });
+  window.addEventListener('pointerdown',function(){ audio(); },{once:true});
+  window.addEventListener('resize',function(){ if(S.mode==='proc') drawPlate(); if(S.mode==='debrief') drawDebrief(); });
+}
+function goAround(){
+  S.ap.master=true; S.ap.loc=false; S.ap.gs=false; S.ap.armApp=false; S.ap.armGs=false;
+  S.ap.hdg=true; S.ap.alt=true;
+  S.ap.altSel=Math.round((S.proc.elev+2500)/100)*100;
+  S.ap.hdgBug=n360(S.proc.crs);
+  S.ap.spdSel=Math.max(S.ap.spdSel,150);
+  beep(560,0.3,'triangle',0.4); toast('Go-around — climbing to '+S.ap.altSel+' ft');
+  syncUI();
+}
+
+/* ============================ init ============================ */
+try{ S.sound=localStorage.getItem('approach_sound')!=='0'; }catch(e){}
+S.ap.armGs=false;
+wire();
+if(!readHash()) applyPreset(0);
+else { $('selPreset').value='-1'; toast('Shared approach loaded'); }
+fillDebrief();
+setMode('fly');
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
