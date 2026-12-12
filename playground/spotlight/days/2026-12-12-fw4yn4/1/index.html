@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>One Float, Then Colour — UI Spotlight Day 185 · Drop 1</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#07080b}
+  body{font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#eef2f8}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+  .back-link{
+    position:fixed;top:14px;left:14px;z-index:9;display:inline-flex;align-items:center;gap:7px;
+    padding:8px 15px;border-radius:999px;text-decoration:none;color:#eef2f8;font-size:13px;
+    background:#0d1118aa;border:1px solid #ffffff22;backdrop-filter:blur(10px);
+  }
+  .back-link:hover{background:#151c26cc}
+  .panel{
+    position:fixed;top:14px;right:14px;z-index:9;width:252px;padding:13px 13px 14px;
+    border-radius:15px;background:#0b0f15c4;border:1px solid #ffffff1e;backdrop-filter:blur(14px);
+  }
+  .panel h2{margin:0 0 10px;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#8d9aad;font-weight:600}
+  label{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:#93a0b4}
+  label>span{flex:0 0 68px}
+  label>output{flex:0 0 34px;text-align:right;font:11px/1 ui-monospace,Menlo,monospace;color:#ffd79a}
+  input[type=range]{flex:1;min-width:0;appearance:none;height:18px;background:transparent;margin:0}
+  input[type=range]::-webkit-slider-runnable-track{height:3px;background:#2a3444;border-radius:3px}
+  input[type=range]::-moz-range-track{height:3px;background:#2a3444;border-radius:3px}
+  input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:13px;margin-top:-5px;border-radius:50%;background:#ffd79a;border:2px solid #121923}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#ffd79a;border:2px solid #121923}
+  .stages{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 11px}
+  .stages button,.btn{
+    appearance:none;border:1px solid #ffffff1c;background:#111823;color:#9fb0c4;
+    font:600 11px/1 inherit;padding:7px 9px;border-radius:8px;cursor:pointer;letter-spacing:.03em;
+  }
+  .stages button[aria-pressed="true"]{background:#2a2113;color:#ffd79a;border-color:#ffd79a66}
+  .btn:hover{background:#18212d;color:#eef2f8}
+  .variants{position:fixed;left:14px;bottom:52px;z-index:9;display:flex;gap:9px}
+  .variants figure{margin:0;border-radius:11px;overflow:hidden;border:1px solid #ffffff1c;background:#0b0f15;
+    box-shadow:0 10px 24px #0008;cursor:pointer;transition:transform .2s}
+  .variants figure:hover{transform:translateY(-3px)}
+  .variants figure[aria-current="true"]{border-color:#ffd79a88}
+  .variants canvas{display:block;width:118px;height:76px}
+  .variants figcaption{font:10px/1 ui-monospace,Menlo,monospace;color:#8d9aad;padding:6px 7px;letter-spacing:.05em}
+  footer{
+    position:fixed;left:0;right:0;bottom:0;z-index:8;padding:9px 16px;font-size:11.5px;color:#7b8798;
+    background:linear-gradient(transparent,#07080be6 55%);display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;
+  }
+  footer a{color:#a9b7c9}
+  @media (max-width:720px){
+    .panel{right:10px;left:10px;top:auto;bottom:86px;width:auto}
+    .variants{bottom:auto;top:62px;left:10px}
+    .variants canvas{width:88px;height:56px}
+    label>span{flex:0 0 60px}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<a href="../" class="back-link">← All 5 drops</a>
+
+<div class="panel">
+  <h2>Stage inspector</h2>
+  <div class="stages" id="stages"></div>
+  <label><span>Warp</span><input type="range" id="warp" min="0" max="100" value="46"><output id="warpO"></output></label>
+  <label><span>Stroke</span><input type="range" id="period" min="3" max="26" value="9"><output id="periodO"></output></label>
+  <label><span>Ink</span><input type="range" id="ink" min="0" max="100" value="56"><output id="inkO"></output></label>
+  <label><span>Grain</span><input type="range" id="grain" min="0" max="100" value="48"><output id="grainO"></output></label>
+  <label><span>Edge</span><input type="range" id="edge" min="1" max="60" value="18"><output id="edgeO"></output></label>
+  <label><span>Drift</span><input type="range" id="speed" min="0" max="100" value="34"><output id="speedO"></output></label>
+  <button class="btn" id="reseed">Re-seed the cells</button>
+</div>
+
+<div class="variants" id="variants"></div>
+
+<footer>
+  <span>One float runs the whole pipeline — the gradient map is the only thing that makes it a colour.</span>
+  <span>Inspired by Propagande's <a href="https://tympanus.net/codrops/2026/12/03/procedural-organic-texture/" target="_blank" rel="noopener">Procedural Organic Texture</a> on Codrops · UI Spotlight Day 185 · Drop #1</span>
+</footer>
+
+<script>
+"use strict";
+const VERT = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
+
+const FRAG = `
+precision highp float;
+uniform vec2  uRes;
+uniform float uTime;
+uniform vec2  uSeeds[10];
+uniform float uWarp, uPeriod, uInk, uGrain, uEdge;
+uniform int   uStage, uGrad;
+
+float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float fbm(vec2 p){
+  float s = 0.0, a = 0.5;
+  for(int i = 0; i < 4; i++){ s += a * vnoise(p); p *= 2.03; a *= 0.5; }
+  return s;
+}
+// sawtooth stroke family, eased so the core is dark and the flank falls away
+float strokes(vec2 p, float ang, float period, float curve){
+  vec2 d = vec2(cos(ang), sin(ang));
+  float t = dot(p, d) + curve * fbm(p * 0.9 + uTime * 0.02);
+  float saw = fract(t / period);
+  float tri = abs(saw * 2.0 - 1.0);
+  return tri * tri * (3.0 - 2.0 * tri);       // smoothstep easing baked in
+}
+vec3 gradientMap(float v, int which){
+  if(which == 0){                              // ink on warm paper
+    vec3 paper = vec3(0.95, 0.91, 0.83), mid = vec3(0.76, 0.46, 0.25), ink = vec3(0.07, 0.07, 0.10);
+    return v < 0.55 ? mix(paper, mid, v / 0.55) : mix(mid, ink, (v - 0.55) / 0.45);
+  }
+  if(which == 1){                              // cyanotype
+    vec3 a = vec3(0.90, 0.95, 0.98), b = vec3(0.16, 0.45, 0.72), c = vec3(0.03, 0.06, 0.16);
+    return v < 0.5 ? mix(a, b, v / 0.5) : mix(b, c, (v - 0.5) / 0.5);
+  }
+  if(which == 2){                              // risograph duotone
+    vec3 a = vec3(0.98, 0.95, 0.90), b = vec3(0.95, 0.33, 0.45), c = vec3(0.17, 0.12, 0.38);
+    return v < 0.45 ? mix(a, b, v / 0.45) : mix(b, c, (v - 0.45) / 0.55);
+  }
+  vec3 a = vec3(0.04, 0.05, 0.07), b = vec3(0.26, 0.62, 0.50), c = vec3(0.95, 0.88, 0.62);
+  return v < 0.6 ? mix(a, b, v / 0.6) : mix(b, c, (v - 0.6) / 0.4);
+}
+void main(){
+  vec2 uv = gl_FragCoord.xy / uRes.xy;
+  float aspect = uRes.x / uRes.y;
+  vec2 p = vec2(uv.x * aspect, uv.y);
+
+  // 1. domain warp — low frequency, time is the third axis
+  vec2 w = vec2(fbm(p * 2.0 + uTime * 0.05), fbm(p * 2.0 + 13.7 - uTime * 0.04)) - 0.5;
+  vec2 wp = p + w * uWarp;
+
+  // 2. voronoi on a handful of drifting seeds; only the borders ever show
+  float f1 = 9.0, f2 = 9.0;
+  for(int i = 0; i < 10; i++){
+    vec2 s = uSeeds[i];
+    s += 0.12 * vec2(sin(uTime * 0.21 + float(i) * 1.7), cos(uTime * 0.17 + float(i) * 2.3));
+    float d = distance(wp, s);
+    if(d < f1){ f2 = f1; f1 = d; } else if(d < f2){ f2 = d; }
+  }
+  float border = 1.0 - smoothstep(0.0, 0.26, f2 - f1);   // bright on the cell edges
+  float cells = mix(border, 1.0 - f1 * 0.9, 0.35);
+
+  // 3. two stroke families multiplied into a cross-hatch
+  float px = uPeriod / uRes.y;
+  float h1 = strokes(p, 0.72, px, 0.0);
+  float h2 = strokes(p, -0.45, px * 1.37, 0.22);
+  float hatch = h1 * h2;
+
+  // 4. white noise multiplied in, so only the gaps break up
+  float breakup = mix(1.0, hash21(gl_FragCoord.xy + floor(uTime * 12.0)), 0.35);
+  hatch *= breakup;
+
+  // 5. two slow masks decide where ink and grain are allowed
+  float inkMask   = fbm(p * 1.3 + uTime * 0.03);
+  float grainMask = fbm(p * 2.6 - uTime * 0.021 + 5.1);
+
+  // 6. threshold: a smoothstep between the stroke field and the ink depth
+  float depth = cells * (0.45 + 0.9 * inkMask) * uInk;
+  float edge = uEdge;
+  float inked = smoothstep(hatch - edge, hatch + edge, depth);
+
+  // 7. grain layer, dithered in against the hatching
+  float g = hash21(gl_FragCoord.xy * 1.7 + 3.0);
+  float grainLevel = clamp(cells + grainMask * 0.55, 0.0, 1.0) * step(1.0 - uGrain, g + grainMask * 0.4);
+  float blend = smoothstep(0.35, 0.78, grainMask);
+  float v = mix(inked, grainLevel, blend * uGrain);
+
+  if(uStage == 1) v = border;                     // voronoi borders
+  if(uStage == 2) v = 0.5 + w.x * 1.6;            // the warp field itself
+  if(uStage == 3) v = 1.0 - hatch;                // the stroke families
+  if(uStage == 4) v = inkMask * 0.5 + grainMask * 0.5;  // the masks
+  if(uStage == 5) v = inked;                      // after the threshold, before grain
+
+  gl_FragColor = vec4(gradientMap(clamp(v, 0.0, 1.0), uGrad), 1.0);
+}`;
+
+function makeRenderer(canvas, gradIdx) {
+  const gl = canvas.getContext("webgl", { antialias: false, alpha: false, powerPreference: "low-power" })
+          || canvas.getContext("experimental-webgl");
+  if (!gl) return null;
+  const sh = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(s)); return null; }
+    return s;
+  };
+  const prog = gl.createProgram();
+  const vs = sh(gl.VERTEX_SHADER, VERT), fs = sh(gl.FRAGMENT_SHADER, FRAG);
+  if (!vs || !fs) return null;
+  gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(prog)); return null; }
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "p");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = n => gl.getUniformLocation(prog, n);
+  const u = {
+    res: U("uRes"), time: U("uTime"), seeds: U("uSeeds[0]"), warp: U("uWarp"), period: U("uPeriod"),
+    ink: U("uInk"), grain: U("uGrain"), edge: U("uEdge"), stage: U("uStage"), grad: U("uGrad")
+  };
+  return {
+    gl, gradIdx,
+    resize(dpr) {
+      const r = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    },
+    draw(st, t) {
+      gl.useProgram(prog);
+      gl.uniform2f(u.res, canvas.width, canvas.height);
+      gl.uniform1f(u.time, t);
+      gl.uniform2fv(u.seeds, st.seeds);
+      gl.uniform1f(u.warp, st.warp);
+      gl.uniform1f(u.period, st.period);
+      gl.uniform1f(u.ink, st.ink);
+      gl.uniform1f(u.grain, st.grain);
+      gl.uniform1f(u.edge, st.edge);
+      gl.uniform1i(u.stage, st.stage);
+      gl.uniform1i(u.grad, this.gradIdx);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+  };
+}
+
+/* ---- state ---- */
+const ST = { seeds: null, warp: 0.46, period: 9, ink: 0.56, grain: 0.48, edge: 0.18, stage: 0, speed: 0.34, grad: 0 };
+function reseed() {
+  // a handful of seeds, most of them off-screen, so the cells stay large
+  const out = [];
+  for (let i = 0; i < 10; i++) {
+    const a = Math.random() * Math.PI * 2, r = 0.42 + Math.random() * 0.95;
+    out.push(0.75 + Math.cos(a) * r, 0.5 + Math.sin(a) * r * 0.9);
+  }
+  ST.seeds = new Float32Array(out);
+}
+reseed();
+
+const main = makeRenderer(document.getElementById("gl"), 0);
+const GRADS = ["ink on paper", "cyanotype", "risograph", "night"];
+const previews = [];
+const vwrap = document.getElementById("variants");
+GRADS.forEach((name, i) => {
+  const fig = document.createElement("figure");
+  fig.setAttribute("aria-current", String(i === 0));
+  const c = document.createElement("canvas");
+  const cap = document.createElement("figcaption");
+  cap.textContent = name;
+  fig.append(c, cap); vwrap.appendChild(fig);
+  const r = makeRenderer(c, i);
+  if (r) previews.push(r);
+  fig.addEventListener("click", () => {
+    if (!main) return;
+    main.gradIdx = i;
+    [...vwrap.children].forEach((f, k) => f.setAttribute("aria-current", String(k === i)));
+  });
+});
+
+const STAGES = ["final", "voronoi", "warp", "hatching", "masks", "threshold"];
+const sw = document.getElementById("stages");
+STAGES.forEach((name, i) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.setAttribute("aria-pressed", String(i === 0));
+  b.addEventListener("click", () => {
+    ST.stage = i;
+    [...sw.children].forEach((x, k) => x.setAttribute("aria-pressed", String(k === i)));
+  });
+  sw.appendChild(b);
+});
+
+const bind = (id, key, scale, fmt) => {
+  const el = document.getElementById(id), out = document.getElementById(id + "O");
+  const show = () => { out.textContent = fmt ? fmt(ST[key]) : Math.round(el.value); };
+  const apply = () => { ST[key] = parseFloat(el.value) * scale; show(); };
+  el.addEventListener("input", apply); apply();
+};
+bind("warp", "warp", 0.01);
+bind("period", "period", 1);
+bind("ink", "ink", 0.01);
+bind("grain", "grain", 0.01);
+bind("edge", "edge", 0.01);
+bind("speed", "speed", 0.01);
+document.getElementById("reseed").addEventListener("click", reseed);
+
+let t0 = performance.now(), clock = 0, last = t0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  clock += dt * (0.2 + ST.speed * 2.2);
+  const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+  if (main) { main.resize(dpr); main.draw(ST, clock); }
+  // previews refresh at a quarter rate — they are 118×76, but there is no reason to burn frames
+  if (Math.floor(now / 90) !== frame._p) {
+    frame._p = Math.floor(now / 90);
+    for (const r of previews) { r.resize(1); r.draw(ST, clock); }
+  }
+  requestAnimationFrame(frame);
+}
+if (main) requestAnimationFrame(frame);
+else document.querySelector("footer").insertAdjacentHTML("afterbegin", "<span>WebGL is unavailable in this browser.</span>");
+</script>
+</body>
+</html>
