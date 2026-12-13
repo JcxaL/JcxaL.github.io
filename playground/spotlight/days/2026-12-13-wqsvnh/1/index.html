@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Signal Chain — UI Spotlight Day 186 · Drop 1</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#05070a}
+  body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e8eef7;-webkit-tap-highlight-color:transparent}
+  #stage{position:fixed;inset:0;display:grid;place-items:center}
+  #out{width:100%;height:100%;display:block;image-rendering:auto}
+  .back-link{
+    position:fixed;top:14px;left:14px;z-index:9;display:inline-flex;align-items:center;gap:7px;
+    padding:8px 15px;border-radius:999px;text-decoration:none;color:#eef2f8;font-size:13px;
+    background:#0d1118aa;border:1px solid #ffffff22;backdrop-filter:blur(10px);
+  }
+  .back-link:hover{background:#151c26cc}
+  .panel{
+    position:fixed;top:14px;right:14px;z-index:9;width:250px;padding:13px;border-radius:15px;
+    background:#070b11c8;border:1px solid #ffffff1e;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    max-height:calc(100% - 92px);overflow-y:auto;
+  }
+  .panel h2{margin:0 0 9px;font-size:10px;letter-spacing:.17em;text-transform:uppercase;color:#7c8b9f;font-weight:700}
+  .stack{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:11px}
+  .stack button{
+    appearance:none;border:1px solid #ffffff1c;background:#101722;color:#8fa0b5;
+    font:600 10.5px/1 inherit;padding:7px 8px;border-radius:7px;cursor:pointer;letter-spacing:.02em;
+  }
+  .stack button[aria-pressed="true"]{background:#0e2430;color:#38bdf8;border-color:#38bdf866}
+  label{display:flex;align-items:center;gap:8px;margin-bottom:7px;font-size:11.5px;color:#8fa0b5}
+  label>span{flex:0 0 62px}
+  label>output{flex:0 0 32px;text-align:right;font:10.5px/1 ui-monospace,Menlo,monospace;color:#38bdf8}
+  input[type=range]{flex:1;min-width:0;appearance:none;height:17px;background:transparent;margin:0}
+  input[type=range]::-webkit-slider-runnable-track{height:3px;background:#243040;border-radius:3px}
+  input[type=range]::-moz-range-track{height:3px;background:#243040;border-radius:3px}
+  input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;margin-top:-4.5px;border-radius:50%;background:#38bdf8;border:2px solid #0b1118}
+  input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#38bdf8;border:2px solid #0b1118}
+  .presets{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
+  .presets button{
+    appearance:none;border:1px solid #ffffff1c;background:#101722;color:#cfd9e6;
+    font:600 10.5px/1 inherit;padding:8px 5px;border-radius:7px;cursor:pointer;
+  }
+  .presets button:hover{background:#17202c}
+  footer{
+    position:fixed;left:0;right:0;bottom:0;z-index:8;padding:9px 16px;text-align:center;
+    font-size:11px;color:#64748b;background:linear-gradient(#05070a00,#05070ae8 55%);
+  }
+  footer a{color:#8da3bd}
+  @media (max-width:760px){
+    .panel{top:auto;bottom:40px;left:12px;right:12px;width:auto;max-height:40vh}
+    label>span{flex:0 0 56px}
+  }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<div id="stage"><canvas id="out"></canvas></div>
+
+<div class="panel">
+  <h2>Signal chain</h2>
+  <div class="stack" id="stack"></div>
+  <label><span>Tape</span><input type="range" id="tape" min="0" max="100" value="55"><output id="tapeO">55</output></label>
+  <label><span>Tracking</span><input type="range" id="track" min="0" max="100" value="35"><output id="trackO">35</output></label>
+  <label><span>Colour lag</span><input type="range" id="chroma" min="0" max="100" value="45"><output id="chromaO">45</output></label>
+  <label><span>Grille</span><input type="range" id="grille" min="0" max="100" value="40"><output id="grilleO">40</output></label>
+  <label><span>Bloom</span><input type="range" id="bloom" min="0" max="100" value="50"><output id="bloomO">50</output></label>
+  <h2 style="margin-top:12px">Tape decks</h2>
+  <div class="presets">
+    <button data-p="vhs">A13 VHS tape</button>
+    <button data-p="grille">E02 Grille</button>
+    <button data-p="lag">A02 Colour lag</button>
+    <button data-p="clean">Bypass</button>
+  </div>
+</div>
+
+<footer>
+  Inspired by <a href="https://github.com/dmitrykurash/vhs-productions" target="_blank" rel="noopener">dmitrykurash/vhs-productions</a> — 69 analogue filters modelled as machines, not overlays · UI Spotlight Day 186 · Drop #1
+</footer>
+
+<script>
+"use strict";
+(function(){
+const out=document.getElementById('out'), g=out.getContext('2d',{alpha:false});
+// src holds the clean picture; every pass reads it and writes to the visible canvas
+const src=document.createElement('canvas'), sg=src.getContext('2d');
+let W=0,H=0,SW=0,SH=0,DPR=1;
+
+const P={tape:.55, track:.35, chroma:.45, grille:.40, bloom:.50};
+const ON={tape:true, track:true, chroma:true, grille:true, bloom:true, noise:true};
+
+/* ---------- the clean picture: a colour-bar test card with moving parts ---------- */
+const BARS=['#c8c800','#00c8c8','#00c800','#c800c8','#c80000','#0000c8'];
+function drawSource(t){
+  sg.fillStyle='#101014'; sg.fillRect(0,0,SW,SH);
+  const bw=SW/7, bh=SH*0.56;
+  sg.fillStyle='#d6d6d6'; sg.fillRect(0,0,bw,bh);
+  for(let i=0;i<6;i++){ sg.fillStyle=BARS[i]; sg.fillRect(bw*(i+1),0,bw+1,bh); }
+  // lower band: ramp + pluge
+  const grd=sg.createLinearGradient(0,0,SW,0);
+  grd.addColorStop(0,'#000'); grd.addColorStop(1,'#fff');
+  sg.fillStyle=grd; sg.fillRect(0,bh,SW,SH*0.14);
+  for(let i=0;i<5;i++){ sg.fillStyle=['#0a0a0a','#1a1a1a','#0a0a0a','#2a2a2a','#0a0a0a'][i];
+    sg.fillRect(SW*(i/5),bh+SH*0.14,SW/5,SH*0.30); }
+  // rotating circle sweep (so motion artefacts are visible)
+  const cx=SW/2, cy=bh+SH*0.22, r=Math.min(SW,SH)*0.16;
+  sg.save(); sg.translate(cx,cy); sg.rotate(t*0.6);
+  sg.strokeStyle='#f2f2f2'; sg.lineWidth=Math.max(2,SW*0.004);
+  sg.beginPath(); sg.arc(0,0,r,0,6.283); sg.stroke();
+  sg.beginPath(); sg.moveTo(0,0); sg.lineTo(r,0); sg.stroke();
+  sg.fillStyle='#38bdf8'; sg.beginPath(); sg.arc(r*0.72,0,r*0.13,0,6.283); sg.fill();
+  sg.restore();
+  // station ident
+  sg.fillStyle='#f4f4f4';
+  sg.font='700 '+Math.round(SH*0.075)+'px system-ui,sans-serif';
+  sg.textAlign='center'; sg.textBaseline='middle';
+  sg.fillText('SIGNAL CHAIN', cx, bh+SH*0.36);
+  sg.font='600 '+Math.round(SH*0.034)+'px ui-monospace,Menlo,monospace';
+  sg.fillStyle='#9aa7b8';
+  sg.fillText('CH 03  ·  ' + (t).toFixed(1).padStart(5,'0') + '  ·  SP', cx, bh+SH*0.44);
+}
+
+/* ---------- the passes ---------- */
+function render(t){
+  drawSource(t);
+  const img=sg.getImageData(0,0,SW,SH);
+  const s=img.data;
+  const dst=sg.createImageData(SW,SH);
+  const d=dst.data;
+
+  const tape=ON.tape?P.tape:0, track=ON.track?P.track:0, chroma=ON.chroma?P.chroma:0;
+  // one tracking band wanders up the frame
+  const bandY = ((t*0.21)%1.25-0.12)*SH;
+  const bandH = SH*(0.03+0.10*track);
+
+  for(let y=0;y<SH;y++){
+    // A13: line jitter — horizontal offset per scanline, worse inside the tracking band
+    const inBand = (y>bandY && y<bandY+bandH) ? 1 : 0;
+    const wob = Math.sin(y*0.37+t*7)*0.5 + Math.sin(y*0.093+t*2.1)*0.5;
+    let shift = wob * tape * SW * 0.012;
+    if(inBand) shift += (Math.random()-0.5) * track * SW * 0.09 + track*SW*0.05;
+    // A01 bandwidth smear: luma carries further right than it should
+    const smear = Math.round(tape*5)+1;
+    // A02 colour lag: chroma is delayed relative to luma
+    const lag = Math.round(chroma*SW*0.022) + (inBand?Math.round(track*18):0);
+    const ro=y*SW*4;
+    for(let x=0;x<SW;x++){
+      const sx=Math.max(0,Math.min(SW-1, Math.round(x - shift)));
+      const lx=Math.max(0,Math.min(SW-1, sx - lag));
+      let r=0,gg=0,b=0;
+      // luma smear: box average of the luma-ish source to the left
+      for(let k=0;k<smear;k++){
+        const px=Math.max(0, sx-k)*4+ro;
+        r+=s[px]; gg+=s[px+1]; b+=s[px+2];
+      }
+      r/=smear; gg/=smear; b/=smear;
+      const lp=lx*4+ro;
+      const lr=s[lp], lg=s[lp+1], lb=s[lp+2];
+      const luma = 0.299*r+0.587*gg+0.114*b;
+      const llum = 0.299*lr+0.587*lg+0.114*lb;
+      // recombine: luma from the smeared tap, chroma from the lagged tap
+      const o=(ro>>0)+x*4;
+      d[o]   = clamp(luma + (lr-llum));
+      d[o+1] = clamp(luma + (lg-llum));
+      d[o+2] = clamp(luma + (lb-llum));
+      d[o+3] = 255;
+    }
+    if(inBand && ON.noise){
+      // head-switching hash at the foot of the band
+      const amt = track*120;
+      for(let x=0;x<SW;x++){
+        const o=ro+x*4, n=(Math.random()-0.5)*amt;
+        d[o]=clamp(d[o]+n); d[o+1]=clamp(d[o+1]+n); d[o+2]=clamp(d[o+2]+n);
+      }
+    }
+  }
+  // tape grain everywhere
+  if(ON.noise && tape>0){
+    const amt=tape*26;
+    for(let i=0;i<d.length;i+=4){
+      const n=(Math.random()-0.5)*amt;
+      d[i]=clamp(d[i]+n); d[i+1]=clamp(d[i+1]+n); d[i+2]=clamp(d[i+2]+n);
+    }
+  }
+  sg.putImageData(dst,0,0);
+
+  // ---- tube stage: upscale, bloom, aperture grille, scanlines ----
+  g.fillStyle='#05070a'; g.fillRect(0,0,W,H);
+  const fit=Math.min(W/SW, H/SH);
+  const dw=SW*fit, dh=SH*fit, dx=(W-dw)/2, dy=(H-dh)/2;
+
+  g.imageSmoothingEnabled=true;
+  g.drawImage(src,dx,dy,dw,dh);
+
+  if(ON.bloom && P.bloom>0){
+    g.save();
+    g.globalCompositeOperation='lighter';
+    g.globalAlpha=P.bloom*0.55;
+    g.filter='blur('+(2+P.bloom*14).toFixed(1)+'px)';
+    g.drawImage(src,dx,dy,dw,dh);
+    g.filter='none';
+    g.restore();
+  }
+
+  if(ON.grille && P.grille>0){
+    const pitch=Math.max(2, Math.round(3+ (1-P.grille)*5));
+    g.save();
+    g.globalCompositeOperation='multiply';
+    g.globalAlpha=0.25+P.grille*0.55;
+    for(let x=0;x<W;x+=pitch*3){
+      g.fillStyle='#ff4040'; g.fillRect(x,0,pitch,H);
+      g.fillStyle='#40ff60'; g.fillRect(x+pitch,0,pitch,H);
+      g.fillStyle='#4070ff'; g.fillRect(x+pitch*2,0,pitch,H);
+    }
+    g.restore();
+    g.save();
+    g.globalAlpha=0.16+P.grille*0.3; g.fillStyle='#000';
+    for(let y=0;y<H;y+=3) g.fillRect(0,y,W,1);
+    g.restore();
+  }
+
+  // tube vignette + glass
+  const vg=g.createRadialGradient(W/2,H/2,Math.min(W,H)*0.22,W/2,H/2,Math.max(W,H)*0.72);
+  vg.addColorStop(0,'#00000000'); vg.addColorStop(1,'#000000cc');
+  g.fillStyle=vg; g.fillRect(0,0,W,H);
+}
+const clamp = v => v<0?0:(v>255?255:v);
+
+/* ---------- loop ---------- */
+let t=0, last=performance.now();
+function frame(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now; t+=dt;
+  render(t);
+  requestAnimationFrame(frame);
+}
+
+/* ---------- plumbing ---------- */
+function resize(){
+  DPR=Math.min(window.devicePixelRatio||1,1.5);
+  W=Math.round(innerWidth*DPR); H=Math.round(innerHeight*DPR);
+  out.width=W; out.height=H; out.style.width=innerWidth+'px'; out.style.height=innerHeight+'px';
+  // a tape master is low-res on purpose — that is where the artefacts live
+  SW=Math.min(440, Math.max(220, Math.round(innerWidth/3)));
+  SH=Math.round(SW*0.72);
+  src.width=SW; src.height=SH;
+}
+addEventListener('resize',resize);
+
+const STAGES=[['tape','Tape'],['track','Tracking'],['chroma','Colour lag'],['grille','Grille'],['bloom','Bloom'],['noise','Grain']];
+const stackEl=document.getElementById('stack');
+STAGES.forEach(([k,label])=>{
+  const b=document.createElement('button');
+  b.textContent=label; b.setAttribute('aria-pressed',String(ON[k]));
+  b.addEventListener('click',()=>{ ON[k]=!ON[k]; b.setAttribute('aria-pressed',String(ON[k])); });
+  stackEl.appendChild(b);
+});
+[['tape','tapeO'],['track','trackO'],['chroma','chromaO'],['grille','grilleO'],['bloom','bloomO']].forEach(([k,o])=>{
+  const el=document.getElementById(k), ou=document.getElementById(o);
+  el.addEventListener('input',()=>{ P[k]=+el.value/100; ou.textContent=el.value; });
+});
+const PRESETS={
+  vhs   :{tape:.8,track:.6,chroma:.55,grille:.25,bloom:.45, on:{tape:1,track:1,chroma:1,grille:1,bloom:1,noise:1}},
+  grille:{tape:.15,track:.05,chroma:.1,grille:.95,bloom:.8,  on:{tape:1,track:0,chroma:1,grille:1,bloom:1,noise:1}},
+  lag   :{tape:.2,track:.1,chroma:1,grille:.2,bloom:.3,      on:{tape:1,track:0,chroma:1,grille:1,bloom:1,noise:0}},
+  clean :{tape:0,track:0,chroma:0,grille:0,bloom:0,          on:{tape:0,track:0,chroma:0,grille:0,bloom:0,noise:0}}
+};
+document.querySelectorAll('.presets button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    const p=PRESETS[b.dataset.p];
+    for(const k of ['tape','track','chroma','grille','bloom']){
+      P[k]=p[k];
+      const el=document.getElementById(k); if(el){ el.value=Math.round(p[k]*100); document.getElementById(k+'O').textContent=el.value; }
+    }
+    for(const k in p.on) ON[k]=!!p.on[k];
+    document.querySelectorAll('#stack button').forEach((bt,i)=>bt.setAttribute('aria-pressed',String(ON[STAGES[i][0]])));
+  });
+});
+
+resize();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

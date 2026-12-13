@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Game Feel — UI Spotlight Day 186 · Drop 4</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{
+    --gf-press-scale:.94;
+    --gf-overshoot:cubic-bezier(.34,1.56,.64,1);
+    --gf-hitstop-ms:72ms;
+    --gf-hit-slop-px:10px;
+    --gf-coyote-grace-ms:160ms;
+  }
+  html,body{margin:0;min-height:100%;background:#08090d}
+  body{
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#eceff5;
+    -webkit-tap-highlight-color:transparent;overflow-x:hidden;
+  }
+  #wrap{max-width:900px;margin:0 auto;padding:80px 20px 96px;display:flex;flex-direction:column;gap:30px}
+  .lede h1{margin:0 0 8px;font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:#fbbf24;font-weight:700}
+  .lede p{margin:0;max-width:600px;color:#8b95a7;font-size:14.5px;line-height:1.6}
+  .lab{
+    border:1px solid #ffffff14;border-radius:17px;padding:18px 18px 20px;background:#0c0f16;
+    display:flex;flex-direction:column;gap:14px;
+  }
+  .lab > h2{margin:0;font-size:10.5px;letter-spacing:.17em;text-transform:uppercase;color:#6c7789;font-weight:700}
+  .lab .note{margin:-6px 0 0;font-size:12px;color:#5f6b7d}
+  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+
+  /* ---------- anticipation + hitstop button ---------- */
+  .gf{
+    position:relative;appearance:none;border:0;cursor:pointer;color:#0b1016;
+    font:700 14px/1 inherit;padding:14px 22px;border-radius:13px;background:#fbbf24;
+    transform:scale(1);transition:transform .34s var(--gf-overshoot),background .2s;
+    will-change:transform;
+  }
+  .gf::after{content:"";position:absolute;inset:calc(-1*var(--gf-hit-slop-px))}
+  .gf.sec{background:#1b2431;color:#cbd5e1}
+  .gf.ghost{background:transparent;color:#8b95a7;box-shadow:inset 0 0 0 1px #ffffff1f}
+  .gf[data-press="1"]{transform:scale(var(--gf-press-scale));transition-duration:.07s}
+  .gf[data-hit="1"]{transform:scale(.9);transition:none}
+  .gf[data-pop="1"]{transform:scale(1.07)}
+  .gf[data-ok="1"]{background:#34d399;color:#06281d}
+
+  /* ---------- squash & stretch switch ---------- */
+  .sw{
+    position:relative;width:78px;height:40px;border-radius:999px;background:#1b2431;cursor:pointer;
+    border:1px solid #ffffff14;flex:0 0 auto;transition:background .25s;
+  }
+  .sw[data-on="1"]{background:#2b2510}
+  .sw i{
+    position:absolute;top:4px;left:4px;width:30px;height:30px;border-radius:999px;background:#64748b;
+    transform-origin:50% 50%;
+    transition:transform .38s var(--gf-overshoot),background .25s;
+  }
+  .sw[data-on="1"] i{background:#fbbf24;transform:translateX(38px)}
+  .sw[data-mid="1"] i{transform:translateX(19px) scaleX(1.25) scaleY(.86)}
+  .sw[data-on="1"][data-mid="1"] i{transform:translateX(19px) scaleX(1.25) scaleY(.86)}
+
+  /* ---------- harmonic error shake ---------- */
+  .field{
+    display:flex;gap:9px;align-items:center;background:#10151d;border:1px solid #ffffff16;
+    border-radius:12px;padding:10px 12px;min-width:min(100%,300px);
+  }
+  .field input{
+    flex:1;min-width:0;background:transparent;border:0;outline:0;color:#eceff5;font:14px/1 inherit;
+  }
+  .field input::placeholder{color:#55607180}
+  .shake{animation:harm .42s cubic-bezier(.36,.07,.19,.97)}
+  @keyframes harm{
+    0%{transform:translateX(0)} 12%{transform:translateX(-6px)} 28%{transform:translateX(5px)}
+    44%{transform:translateX(-3.6px)} 62%{transform:translateX(2.2px)}
+    80%{transform:translateX(-1.1px)} 100%{transform:translateX(0)}
+  }
+  .field.bad{border-color:#f4717166;box-shadow:0 0 0 3px #f8717118}
+
+  /* ---------- coyote-time menu ---------- */
+  .menuhost{position:relative;display:inline-block}
+  .menu{
+    position:absolute;top:calc(100% + 10px);left:0;min-width:208px;padding:7px;border-radius:14px;
+    background:#101620f2;border:1px solid #ffffff1c;box-shadow:0 22px 50px #000b;
+    opacity:0;transform:translateY(-7px) scale(.97);pointer-events:none;
+    transition:opacity .16s,transform .22s var(--gf-overshoot);z-index:5;
+  }
+  .menu[data-open="1"]{opacity:1;transform:none;pointer-events:auto}
+  .menu::before{content:"";position:absolute;left:0;right:0;top:-12px;height:12px}
+  .menu a{
+    display:flex;justify-content:space-between;padding:9px 11px;border-radius:9px;
+    color:#c3ccda;text-decoration:none;font-size:13px;
+  }
+  .menu a:hover{background:#1b2431;color:#fff}
+  .menu a span{color:#5f6b7d;font:11px/1.4 ui-monospace,Menlo,monospace}
+
+  /* ---------- undo window ---------- */
+  .undo{
+    display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:13px;
+    background:#101620;border:1px solid #ffffff18;overflow:hidden;position:relative;
+    opacity:0;transform:translateY(8px);transition:opacity .22s,transform .3s var(--gf-overshoot);
+  }
+  .undo[data-show="1"]{opacity:1;transform:none}
+  .undo b{font-weight:600;font-size:13px}
+  .undo button{
+    margin-left:auto;appearance:none;border:0;background:#fbbf24;color:#0b1016;
+    font:700 12px/1 inherit;padding:9px 13px;border-radius:9px;cursor:pointer;
+  }
+  .undo i{position:absolute;left:0;bottom:0;height:3px;background:#fbbf24;width:100%;transform-origin:0 50%}
+  .meter{font:11px/1 ui-monospace,Menlo,monospace;color:#5f6b7d}
+
+  /* ---------- chrome ---------- */
+  .back-link{
+    position:fixed;top:14px;left:14px;z-index:9;display:inline-flex;align-items:center;gap:7px;
+    padding:8px 15px;border-radius:999px;text-decoration:none;color:#eef2f8;font-size:13px;
+    background:#0d1118cc;border:1px solid #ffffff22;backdrop-filter:blur(10px);
+  }
+  .back-link:hover{background:#151c26e0}
+  .panel{
+    position:fixed;top:14px;right:14px;z-index:9;width:236px;padding:13px;border-radius:15px;
+    background:#090c12d8;border:1px solid #ffffff1e;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  }
+  .panel h2{margin:0 0 10px;font-size:10px;letter-spacing:.17em;text-transform:uppercase;color:#7c8b9f;font-weight:700}
+  label.r{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:11.5px;color:#8b95a7}
+  label.r>span{flex:0 0 62px}
+  label.r>output{flex:0 0 40px;text-align:right;font:10.5px/1 ui-monospace,Menlo,monospace;color:#fbbf24}
+  input[type=range]{flex:1;min-width:0;appearance:none;height:17px;background:transparent;margin:0}
+  input[type=range]::-webkit-slider-runnable-track{height:3px;background:#262f3d;border-radius:3px}
+  input[type=range]::-moz-range-track{height:3px;background:#262f3d;border-radius:3px}
+  input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;margin-top:-4.5px;border-radius:50%;background:#fbbf24;border:2px solid #0b0e14}
+  input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fbbf24;border:2px solid #0b0e14}
+  .panel .tg{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:#8b95a7;cursor:pointer;margin-top:4px}
+  .panel .tg input{appearance:none;margin:0;width:34px;height:19px;border-radius:999px;background:#222c3a;border:1px solid #ffffff1c;position:relative;cursor:pointer}
+  .panel .tg input::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#64748b;transition:transform .2s var(--gf-overshoot),background .2s}
+  .panel .tg input:checked{background:#2b2510;border-color:#fbbf2455}
+  .panel .tg input:checked::after{transform:translateX(15px);background:#fbbf24}
+  footer{
+    position:fixed;left:0;right:0;bottom:0;z-index:8;padding:9px 16px;text-align:center;
+    font-size:11px;color:#64748b;background:linear-gradient(#08090d00,#08090dee 55%);
+  }
+  footer a{color:#9aa7bb}
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.001ms!important;transition-duration:.001ms!important}
+  }
+  @media (max-width:860px){
+    #wrap{padding:66px 14px 190px}
+    .panel{top:auto;bottom:40px;left:12px;right:12px;width:auto}
+  }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+
+<main id="wrap">
+  <div class="lede">
+    <h1>Game feel</h1>
+    <p>Five borrowings from game development, applied to ordinary interface parts: press anticipation, a micro-pause at the point of impact, squash and stretch, a forgiveness window, and every sound synthesised on the spot.</p>
+  </div>
+
+  <section class="lab">
+    <h2>Anticipation · hitstop · pitch escalation</h2>
+    <p class="note">Press and hold: the control compresses and stores energy. On release it freezes for a beat at peak compression before it rebounds. Each successive success rings two semitones higher.</p>
+    <div class="row">
+      <button class="gf" data-sound="hit">Commit</button>
+      <button class="gf sec" data-sound="hit">Save draft</button>
+      <button class="gf ghost" data-sound="hit">Discard</button>
+    </div>
+  </section>
+
+  <section class="lab">
+    <h2>Squash &amp; stretch</h2>
+    <p class="note">The thumb stretches to scaleX(1.25) mid-travel and settles on an overshoot curve — it never travels as a rigid disc.</p>
+    <div class="row">
+      <div class="sw" data-on="0" role="switch" tabindex="0" aria-checked="false"><i></i></div>
+      <div class="sw" data-on="1" role="switch" tabindex="0" aria-checked="true"><i></i></div>
+      <div class="sw" data-on="0" role="switch" tabindex="0" aria-checked="false"><i></i></div>
+      <span class="meter" id="swMeter">toggled 0×</span>
+    </div>
+  </section>
+
+  <section class="lab">
+    <h2>Harmonic error shake</h2>
+    <p class="note">A damped ±6px → 0 recoil, not a loop — paired with a sweep from 140 Hz down to 52 Hz. Submit anything shorter than four characters.</p>
+    <div class="row">
+      <form class="field" id="f1"><input placeholder="room code" aria-label="room code"><button class="gf sec" type="submit" style="padding:9px 14px;font-size:12.5px">Join</button></form>
+      <form class="field" id="f2"><input placeholder="invite code" aria-label="invite code"><button class="gf sec" type="submit" style="padding:9px 14px;font-size:12.5px">Join</button></form>
+    </div>
+  </section>
+
+  <section class="lab">
+    <h2>Coyote time</h2>
+    <p class="note">The menu stays open for a grace period after the pointer leaves, and every item carries invisible hit slop. Aim badly on purpose.</p>
+    <div class="row">
+      <div class="menuhost">
+        <button class="gf sec" data-menu="m1">Workspace ▾</button>
+        <div class="menu" id="m1" data-open="0">
+          <a href="#">Rename<span>⌘R</span></a><a href="#">Duplicate<span>⌘D</span></a>
+          <a href="#">Move to…<span>⌘⇧M</span></a><a href="#">Archive<span>⌫</span></a>
+        </div>
+      </div>
+      <div class="menuhost">
+        <button class="gf sec" data-menu="m2">Export ▾</button>
+        <div class="menu" id="m2" data-open="0">
+          <a href="#">PNG sheet<span>⌘1</span></a><a href="#">JSON report<span>⌘2</span></a>
+          <a href="#">Share link<span>⌘L</span></a>
+        </div>
+      </div>
+      <span class="meter" id="coyMeter">grace 160 ms</span>
+    </div>
+  </section>
+
+  <section class="lab">
+    <h2>Optimistic undo window</h2>
+    <p class="note">The action is reported as done immediately and only really commits when the bar runs out.</p>
+    <div class="row">
+      <button class="gf" id="del">Delete bench</button>
+      <div class="undo" id="undoBar" data-show="0"><b>Bench deleted</b><i id="undoFill"></i><button id="undoBtn">Undo</button></div>
+    </div>
+  </section>
+</main>
+
+<div class="panel">
+  <h2>Feel dials</h2>
+  <label class="r"><span>Press</span><input type="range" id="press" min="80" max="100" value="94"><output id="pressO">0.94</output></label>
+  <label class="r"><span>Hitstop</span><input type="range" id="hit" min="0" max="160" step="4" value="72"><output id="hitO">72ms</output></label>
+  <label class="r"><span>Hit slop</span><input type="range" id="slop" min="0" max="28" value="10"><output id="slopO">10px</output></label>
+  <label class="r"><span>Coyote</span><input type="range" id="coy" min="0" max="600" step="20" value="160"><output id="coyO">160</output></label>
+  <label class="r"><span>Audio</span><input type="range" id="vol" min="0" max="10" value="5"><output id="volO">5</output></label>
+  <label class="tg">Reduced motion<input type="checkbox" id="rm"></label>
+</div>
+
+<footer>
+  Inspired by <a href="https://github.com/e-fiuza/game-feel-ui" target="_blank" rel="noopener">e-fiuza/game-feel-ui</a> — squash &amp; stretch, hitstop, coyote time and 0&nbsp;KB Web Audio · UI Spotlight Day 186 · Drop #4
+</footer>
+
+<script>
+"use strict";
+(function(){
+const root=document.documentElement;
+const D={press:.94, hitstop:72, slop:10, coyote:160, vol:5};
+
+/* ---------- 0 KB audio: every sound synthesised, context built on first gesture ---------- */
+let ac=null, master=null;
+function audio(){
+  if(ac) return ac;
+  const C=window.AudioContext||window.webkitAudioContext;
+  if(!C) return null;
+  ac=new C();
+  master=ac.createGain(); master.gain.value=0.0001; master.connect(ac.destination);
+  setVol();
+  return ac;
+}
+function setVol(){ if(master) master.gain.value = Math.max(0.0001, (D.vol/10)*0.22); }
+function tone(freq, dur, type, slideTo){
+  const c=audio(); if(!c) return;
+  if(c.state==='suspended') c.resume();
+  const o=c.createOscillator(), g=c.createGain();
+  o.type=type||'triangle';
+  o.frequency.setValueAtTime(freq, c.currentTime);
+  if(slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20,slideTo), c.currentTime+dur);
+  g.gain.setValueAtTime(0.0001, c.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.9, c.currentTime+0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime+dur);
+  o.connect(g); g.connect(master);
+  o.start(); o.stop(c.currentTime+dur+0.02);
+}
+let step=0;                                  // pitch escalation: +2 semitones per success
+const semis = n => 440*Math.pow(2,n/12);
+function successTone(){ tone(semis(step*2), 0.16, 'triangle'); step=(step+1)%7; }
+function errorThud(){ tone(140, 0.34, 'sawtooth', 52); }
+function tickTone(){ tone(880, 0.045, 'square'); }
+
+/* ---------- anticipation + hitstop ---------- */
+function reduced(){ return document.getElementById('rm').checked; }
+document.querySelectorAll('.gf[data-sound="hit"], #del').forEach(b=>{
+  b.addEventListener('pointerdown',()=>{ audio(); b.dataset.press='1'; });
+  const release=()=>{ delete b.dataset.press; };
+  b.addEventListener('pointerleave',release);
+  b.addEventListener('pointercancel',release);
+  b.addEventListener('pointerup',()=>{
+    delete b.dataset.press;
+    if(b.id==='del') return;
+    if(reduced()){ successTone(); return; }
+    b.dataset.hit='1';                       // freeze at peak compression
+    successTone();
+    setTimeout(()=>{
+      delete b.dataset.hit;
+      b.dataset.pop='1';
+      b.dataset.ok='1';
+      setTimeout(()=>{ delete b.dataset.pop; },120);
+      setTimeout(()=>{ delete b.dataset.ok; },520);
+    }, D.hitstop);
+  });
+});
+
+/* ---------- squash & stretch switch ---------- */
+let swCount=0;
+document.querySelectorAll('.sw').forEach(sw=>{
+  const flip=()=>{
+    audio();
+    sw.dataset.mid='1';                      // stretch at the midpoint of travel
+    setTimeout(()=>{
+      sw.dataset.on = sw.dataset.on==='1' ? '0' : '1';
+      sw.setAttribute('aria-checked', sw.dataset.on==='1');
+      delete sw.dataset.mid;
+      tone(sw.dataset.on==='1'?660:440, 0.09, 'triangle');
+    }, reduced()?0:90);
+    swCount++; document.getElementById('swMeter').textContent='toggled '+swCount+'×';
+  };
+  sw.addEventListener('click',flip);
+  sw.addEventListener('keydown',e=>{ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); flip(); } });
+});
+
+/* ---------- harmonic error shake ---------- */
+['f1','f2'].forEach(id=>{
+  const f=document.getElementById(id), inp=f.querySelector('input');
+  f.addEventListener('submit',e=>{
+    e.preventDefault(); audio();
+    if(inp.value.trim().length<4){
+      f.classList.remove('shake'); void f.offsetWidth;
+      if(!reduced()) f.classList.add('shake');
+      f.classList.add('bad'); errorThud();
+      setTimeout(()=>f.classList.remove('bad'),700);
+    } else {
+      successTone(); inp.value=''; inp.placeholder='joined ✓';
+      setTimeout(()=>{ inp.placeholder=id==='f1'?'room code':'invite code'; },1400);
+    }
+  });
+});
+
+/* ---------- coyote time ---------- */
+document.querySelectorAll('[data-menu]').forEach(btn=>{
+  const menu=document.getElementById(btn.dataset.menu);
+  const host=btn.parentElement;
+  let timer=0;
+  const open=()=>{ clearTimeout(timer); menu.dataset.open='1'; };
+  const close=()=>{ clearTimeout(timer); timer=setTimeout(()=>{ menu.dataset.open='0'; }, D.coyote); };
+  btn.addEventListener('pointerenter',open);
+  btn.addEventListener('click',e=>{ e.preventDefault(); audio(); tickTone(); menu.dataset.open = menu.dataset.open==='1'?'0':'1'; });
+  host.addEventListener('pointerleave',close);
+  host.addEventListener('pointerenter',open);
+  menu.querySelectorAll('a').forEach(a=>a.addEventListener('click',e=>{ e.preventDefault(); successTone(); menu.dataset.open='0'; }));
+});
+
+/* ---------- optimistic undo ---------- */
+const bar=document.getElementById('undoBar'), fill=document.getElementById('undoFill');
+let undoT=0, raf=0;
+document.getElementById('del').addEventListener('click',()=>{
+  audio(); errorThud();
+  bar.dataset.show='1';
+  const start=performance.now(), dur=4000;
+  clearTimeout(undoT); cancelAnimationFrame(raf);
+  const tick=()=>{
+    const p=Math.min(1,(performance.now()-start)/dur);
+    fill.style.transform='scaleX('+(1-p)+')';
+    if(p<1) raf=requestAnimationFrame(tick);
+    else { bar.dataset.show='0'; tone(220,0.18,'sine',110); }
+  };
+  tick();
+});
+document.getElementById('undoBtn').addEventListener('click',()=>{
+  cancelAnimationFrame(raf); bar.dataset.show='0'; successTone();
+});
+
+/* ---------- dials ---------- */
+function bind(id,out,fmt,fn){
+  const el=document.getElementById(id), ou=document.getElementById(out);
+  const up=()=>{ ou.textContent=fmt(+el.value); fn(+el.value); };
+  el.addEventListener('input',up); up();
+}
+bind('press','pressO', v=>(v/100).toFixed(2), v=>{ D.press=v/100; root.style.setProperty('--gf-press-scale',D.press); });
+bind('hit','hitO', v=>v+'ms', v=>{ D.hitstop=v; root.style.setProperty('--gf-hitstop-ms',v+'ms'); });
+bind('slop','slopO', v=>v+'px', v=>{ D.slop=v; root.style.setProperty('--gf-hit-slop-px',v+'px'); });
+bind('coy','coyO', v=>v+'ms', v=>{ D.coyote=v; root.style.setProperty('--gf-coyote-grace-ms',v+'ms');
+  document.getElementById('coyMeter').textContent='grace '+v+' ms'; });
+bind('vol','volO', v=>String(v), v=>{ D.vol=v; setVol(); });
+window.__drop4={D:D, tone:tone, audio:()=>ac};
+})();
+</script>
+</body>
+</html>
