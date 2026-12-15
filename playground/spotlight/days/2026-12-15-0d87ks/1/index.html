@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Drop 1 — Scrolling Into Depth</title>
+<style>
+  :root{
+    --bg:#05080f; --ink:#e6f0fb; --dim:#8fa6bd; --line:rgba(255,255,255,.11);
+    --accent:#38bdf8; --glass:rgba(10,20,32,.76);
+    --gap:1150;      /* z distance between plates, px */
+    --fov:980px;     /* perspective */
+    --fog:1;         /* fog strength multiplier */
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:auto}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  .back-link{
+    position:fixed;left:14px;top:14px;z-index:40;text-decoration:none;color:var(--ink);font-size:12.5px;
+    background:var(--glass);border:1px solid var(--line);padding:8px 14px;border-radius:999px;backdrop-filter:blur(14px);
+    transition:transform .2s,background .2s;
+  }
+  .back-link:hover{transform:translateX(-2px);background:rgba(56,189,248,.2)}
+
+  /* the scroll track only exists to give the page a length to read */
+  #track{height:720vh}
+
+  #stage{
+    position:fixed;inset:0;overflow:hidden;
+    perspective:var(--fov);
+    perspective-origin:50% 48%;
+    background:
+      radial-gradient(70% 55% at 50% 42%, #0d1b2c 0%, #05080f 70%),
+      var(--bg);
+  }
+  #rig{position:absolute;inset:0;transform-style:preserve-3d}
+  .plate{
+    position:absolute;left:50%;top:50%;width:min(42vw,380px);aspect-ratio:3/4;
+    margin:0;border-radius:10px;overflow:hidden;
+    transform-style:preserve-3d;will-change:transform,opacity,filter;
+    box-shadow:0 30px 80px rgba(0,0,0,.6);
+    border:1px solid rgba(255,255,255,.14);
+  }
+  .plate.wide{aspect-ratio:4/3;width:min(46vw,440px)}
+  .plate i{position:absolute;inset:0;display:block}
+  .plate b{
+    position:absolute;left:10px;bottom:9px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+    color:rgba(255,255,255,.82);font-weight:600;text-shadow:0 1px 6px rgba(0,0,0,.7);
+  }
+  /* plate "photographs", drawn with gradients so the drop stays self-contained */
+  .a1 i{background:
+    radial-gradient(60% 50% at 30% 25%, #ffd9a8 0%, transparent 60%),
+    linear-gradient(160deg,#f0823c,#5b1f6a 70%)}
+  .a2 i{background:
+    radial-gradient(50% 60% at 70% 70%, #9bf6ff 0%, transparent 60%),
+    linear-gradient(200deg,#0b4f6c,#061a2b)}
+  .a3 i{background:
+    conic-gradient(from 210deg at 50% 50%, #243b55, #141e30, #3b5998, #243b55)}
+  .a4 i{background:
+    radial-gradient(45% 40% at 40% 60%, #ffe3f1 0%, transparent 55%),
+    linear-gradient(135deg,#b05d8c,#2b1b3c)}
+  .a5 i{background:
+    repeating-linear-gradient(115deg, rgba(255,255,255,.07) 0 10px, transparent 10px 22px),
+    linear-gradient(180deg,#1d4e4a,#07151a)}
+  .a6 i{background:
+    radial-gradient(70% 60% at 60% 30%, #fff2c4 0%, transparent 62%),
+    linear-gradient(20deg,#7a5c2e,#17120c)}
+
+  #fogged{
+    position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(58% 55% at 50% 46%, transparent 0%, rgba(5,8,15,.82) 78%);
+  }
+  #hud{
+    position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:30;display:flex;gap:10px;align-items:center;
+    background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:9px 16px;backdrop-filter:blur(14px);
+    font-size:12px;color:var(--dim);white-space:nowrap;
+  }
+  #hud b{color:var(--ink);font-variant-numeric:tabular-nums}
+  #rail{width:120px;height:4px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
+  #rail i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#38bdf8,#a5f3fc)}
+
+  #panel{
+    position:fixed;right:14px;top:14px;z-index:35;width:214px;background:var(--glass);border:1px solid var(--line);
+    border-radius:14px;padding:12px;backdrop-filter:blur(14px);font-size:12px;color:var(--dim);
+  }
+  #panel h2{margin:0 0 10px;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+  #panel label{display:block;margin-bottom:10px}
+  #panel .row{display:flex;justify-content:space-between;margin-bottom:4px;color:var(--ink);font-size:11.5px}
+  #panel input[type=range]{width:100%;accent-color:var(--accent)}
+  .modes{display:flex;gap:4px;margin-top:2px}
+  .modes button{
+    flex:1;appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--dim);
+    font:inherit;font-size:11px;padding:6px 0;border-radius:8px;cursor:pointer;transition:.18s;
+  }
+  .modes button[aria-pressed="true"]{background:rgba(56,189,248,.2);border-color:rgba(56,189,248,.5);color:#bfe9ff}
+  @media (max-width:760px){ #panel{display:none} }
+
+  .intro{
+    position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;z-index:20;pointer-events:none;
+    transition:opacity .4s;padding:0 20px;
+  }
+  .intro h1{font-size:clamp(26px,6vw,54px);margin:0 0 8px;letter-spacing:-.03em}
+  .intro p{margin:0;color:var(--dim);font-size:14px}
+  footer{
+    position:fixed;left:14px;bottom:14px;z-index:30;font-size:11px;color:var(--dim);
+    background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:7px 13px;backdrop-filter:blur(12px);
+  }
+  @media (max-width:620px){ footer{display:none} }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+
+<div id="stage">
+  <div id="rig"></div>
+  <div id="fogged"></div>
+  <div class="intro" id="intro"><h1>Scroll into it</h1><p>The scrollbar is a dolly track, not a list.</p></div>
+</div>
+<div id="track"></div>
+
+<div id="hud">
+  <span>Camera <b id="camZ">0</b> px</span>
+  <span id="rail"><i id="railFill"></i></span>
+  <span><b id="plateN">0</b> / 22 passed</span>
+</div>
+
+<div id="panel">
+  <h2>Dolly</h2>
+  <label>
+    <span class="row"><span>Plate spacing</span><b id="vGap">1150</b></span>
+    <input type="range" id="sGap" min="500" max="2200" step="25" value="1150">
+  </label>
+  <label>
+    <span class="row"><span>Perspective</span><b id="vFov">980</b></span>
+    <input type="range" id="sFov" min="420" max="1800" step="20" value="980">
+  </label>
+  <label>
+    <span class="row"><span>Fog</span><b id="vFog">1.0</b></span>
+    <input type="range" id="sFog" min="0" max="2" step="0.05" value="1">
+  </label>
+  <div class="row"><span>Path</span></div>
+  <div class="modes">
+    <button data-mode="corridor" aria-pressed="true">Corridor</button>
+    <button data-mode="rooms" aria-pressed="false">Rooms</button>
+    <button data-mode="spiral" aria-pressed="false">Spiral</button>
+  </div>
+</div>
+
+<footer>Inspired by Codrops — Depth Scroll Effects (Manoela Ilic) · UI Spotlight Day 188 · Drop #1</footer>
+
+<script>
+(() => {
+'use strict';
+
+const rig = document.getElementById('rig');
+const stage = document.getElementById('stage');
+const intro = document.getElementById('intro');
+const root = document.documentElement;
+
+const ART = ['a1','a2','a3','a4','a5','a6'];
+const LABELS = ['atrium','salt flat','blue hour','rosewindow','long grass','ember field',
+                'glasshouse','north face','tide pool','low sun','paper moon','quarry',
+                'cold forge','last door'];
+const COUNT = 22;
+
+/* Build the plates once; their layout per path is pure maths applied on scroll. */
+const plates = [];
+for (let i = 0; i < COUNT; i++){
+  const el = document.createElement('figure');
+  el.className = 'plate ' + ART[i % ART.length] + (i % 3 === 2 ? ' wide' : '');
+  el.innerHTML = '<i></i><b>' + LABELS[i] + '</b>';
+  rig.appendChild(el);
+  plates.push({el, i});
+}
+
+let gap = 1150, fov = 980, fog = 1, mode = 'corridor';
+let camZ = 0, targetZ = 0;
+
+/* where a plate sits, in stage space, for the current path */
+function place(i){
+  const z = -i * gap;
+  if (mode === 'corridor'){
+    const side = i % 2 ? 1 : -1;
+    return {x: side * (0.21 + (i % 3) * 0.05) * innerWidth, y: ((i % 4) - 1.5) * 64, z, rot: side * -15, roll: ((i % 5) - 2) * 1.6};
+  }
+  if (mode === 'rooms'){
+    // plates hang flat on alternating walls, like a gallery you walk through
+    const side = i % 2 ? 1 : -1;
+    return {x: side * 0.37 * innerWidth, y: ((i % 2) - .5) * 40, z, rot: side * -62, roll: 0};
+  }
+  const a = i * 0.62;                     // spiral
+  return {x: Math.cos(a) * 0.23 * innerWidth, y: Math.sin(a) * 150, z, rot: -Math.cos(a) * 24, roll: Math.sin(a) * 9};
+}
+
+function apply(){
+  const depth = COUNT * gap;
+  for (const p of plates){
+    const pos = place(p.i);
+    const rel = pos.z + camZ;             // negative = still ahead of the camera
+    const ahead = -rel;                   // distance in front of the lens
+    // cull what is behind the lens or far past the fog wall
+    if (rel > 240 || ahead > gap * 7.4){
+      p.el.style.opacity = '0';
+      p.el.style.transform = 'translate3d(-9999px,0,0)';
+      continue;
+    }
+    const t = Math.max(0, Math.min(1, ahead / (gap * 6.8)));
+    const fade = t < .52 ? 1 : 1 - (t - .52) / .48;      // hold, then fall into the fog
+    const opacity = rel > 0 ? Math.max(0, 1 - rel / 240) : Math.max(0, fade);
+    const blur = (t * t * 7 * fog) + (rel > 0 ? rel / 52 : 0);
+    p.el.style.opacity = Math.min(1, opacity).toFixed(3);
+    p.el.style.filter = 'blur(' + blur.toFixed(2) + 'px) brightness(' + (1.16 - t * 0.58 * fog).toFixed(3) + ')';
+    p.el.style.transform =
+      'translate3d(calc(-50% + ' + pos.x.toFixed(1) + 'px), calc(-50% + ' + pos.y.toFixed(1) + 'px), ' + rel.toFixed(1) + 'px)' +
+      ' rotateY(' + pos.rot.toFixed(2) + 'deg) rotateZ(' + pos.roll.toFixed(2) + 'deg)';
+  }
+  const passed = Math.max(0, Math.min(COUNT, Math.round(camZ / gap)));
+  document.getElementById('camZ').textContent = Math.round(camZ);
+  document.getElementById('plateN').textContent = passed;
+  document.getElementById('railFill').style.width = (camZ / depth * 100).toFixed(1) + '%';
+  intro.style.opacity = camZ < 420 ? String(1 - camZ / 420) : '0';
+}
+
+function readScroll(){
+  const max = document.body.scrollHeight - innerHeight;
+  const prog = max > 0 ? Math.max(0, Math.min(1, scrollY / max)) : 0;
+  targetZ = prog * COUNT * gap;
+}
+
+/* one rAF loop smooths the scroll the way a Lenis-style damper would */
+let raf = 0;
+function loop(){
+  camZ += (targetZ - camZ) * 0.12;
+  if (Math.abs(targetZ - camZ) < 0.4) camZ = targetZ;
+  apply();
+  raf = requestAnimationFrame(loop);
+}
+
+addEventListener('scroll', readScroll, {passive:true});
+addEventListener('resize', () => { readScroll(); apply(); });
+
+const bind = (id, fn, out, fmt) => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => {
+    fn(parseFloat(el.value));
+    document.getElementById(out).textContent = fmt ? fmt(el.value) : el.value;
+    readScroll(); apply();
+  });
+};
+bind('sGap', v => { gap = v; }, 'vGap');
+bind('sFov', v => { fov = v; root.style.setProperty('--fov', v + 'px'); }, 'vFov');
+bind('sFog', v => { fog = v; }, 'vFog', v => parseFloat(v).toFixed(2));
+
+document.querySelectorAll('.modes button').forEach(b => {
+  b.addEventListener('click', () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll('.modes button').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+    stage.animate([{filter:'brightness(1.5)'},{filter:'brightness(1)'}], {duration:360, easing:'ease-out'});
+    apply();
+  });
+});
+
+// reduced motion: no damping, the transform still tracks the scrollbar exactly
+if (matchMedia('(prefers-reduced-motion: reduce)').matches){
+  addEventListener('scroll', () => { readScroll(); camZ = targetZ; apply(); }, {passive:true});
+}
+
+readScroll();
+camZ = targetZ;
+apply();
+raf = requestAnimationFrame(loop);
+addEventListener('pagehide', () => cancelAnimationFrame(raf));
+})();
+</script>
+</body>
+</html>
