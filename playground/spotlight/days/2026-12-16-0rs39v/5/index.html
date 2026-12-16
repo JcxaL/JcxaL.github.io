@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Drop 5 — A Lightbox Made of Scroll</title>
+<style>
+  :root{
+    --bg:#0a0812; --ink:#efeafb; --dim:#a295c2; --line:rgba(255,255,255,.11);
+    --accent:#a78bfa; --glass:rgba(17,12,30,.78);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:
+      radial-gradient(900px 620px at 76% -14%, #2a1d4d 0%, transparent 62%),
+      radial-gradient(720px 520px at -6% 108%, #19203f 0%, transparent 58%), var(--bg);
+    color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; min-height:100dvh;
+  }
+  .back-link{
+    position:fixed; left:14px; top:14px; z-index:60; text-decoration:none; color:var(--ink);
+    font-size:12.5px; background:var(--glass); border:1px solid var(--line); padding:8px 14px;
+    border-radius:999px; backdrop-filter:blur(14px); transition:transform .2s, background .2s;
+  }
+  .back-link:hover{transform:translateX(-2px); background:rgba(167,139,250,.24)}
+
+  main{max-width:1120px; margin:0 auto; padding:74px 18px 96px}
+  .eyebrow{font-size:11px; letter-spacing:.2em; text-transform:uppercase; color:var(--dim); margin:0 0 9px}
+  h1{font-size:clamp(25px,4.6vw,40px); line-height:1.1; margin:0 0 12px; letter-spacing:-.025em; max-width:18ch}
+  .lede{color:var(--dim); font-size:14.5px; line-height:1.65; margin:0 0 26px; max-width:70ch}
+  .lede b{color:var(--ink); font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; color:var(--accent)}
+
+  /* ── the grid ── */
+  .grid{display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .thumb{
+    position:relative; border:0; padding:0; border-radius:13px; overflow:hidden; cursor:zoom-in;
+    aspect-ratio:4/5; background:#140f22; box-shadow:0 14px 34px rgba(0,0,0,.4);
+    transition:transform .22s cubic-bezier(.22,1,.36,1), box-shadow .22s;
+  }
+  .thumb:hover{transform:translateY(-3px); box-shadow:0 20px 42px rgba(0,0,0,.52)}
+  .thumb i{position:absolute; inset:0; display:block}
+  .thumb b{
+    position:absolute; left:9px; bottom:8px; font-size:10.5px; letter-spacing:.14em;
+    text-transform:uppercase; color:rgba(255,255,255,.88); text-shadow:0 1px 8px rgba(0,0,0,.8); font-weight:600;
+  }
+
+  /* ── the lightbox: a scroll container, nothing more ── */
+  dialog#lb{
+    width:100%; max-width:100%; height:100dvh; max-height:100dvh; margin:0; padding:0; border:0;
+    background:transparent; color:var(--ink); overflow:hidden;
+  }
+  dialog#lb::backdrop{background:rgba(5,3,12,.86); backdrop-filter:blur(7px)}
+  #rail{
+    display:flex; height:100dvh; overflow-x:auto; overflow-y:hidden;
+    scroll-snap-type:x mandatory; scrollbar-width:none; overscroll-behavior:contain;
+    touch-action:pan-x pan-y;
+  }
+  #rail::-webkit-scrollbar{display:none}
+  .slide{
+    flex:0 0 100%; height:100dvh; scroll-snap-align:center; display:grid; place-items:center; padding:54px 18px;
+  }
+  .slide figure{margin:0; width:min(560px,86vw); aspect-ratio:4/5; border-radius:16px; overflow:hidden; position:relative;
+    box-shadow:0 30px 70px rgba(0,0,0,.6)}
+  .slide figure i{position:absolute; inset:0; display:block}
+  .slide figcaption{
+    position:absolute; left:0; right:0; bottom:0; padding:28px 16px 13px; font-size:12.5px;
+    background:linear-gradient(transparent,rgba(0,0,0,.7)); color:rgba(255,255,255,.92);
+  }
+  .bar{
+    position:fixed; left:0; right:0; top:0; display:flex; align-items:center; justify-content:space-between;
+    padding:14px 16px; gap:10px; z-index:10; pointer-events:none;
+  }
+  .bar > *{pointer-events:auto}
+  .count{
+    font-size:12px; color:var(--ink); background:var(--glass); border:1px solid var(--line);
+    padding:7px 13px; border-radius:999px; backdrop-filter:blur(12px); font-variant-numeric:tabular-nums;
+  }
+  .close{
+    font:inherit; font-size:14px; color:var(--ink); background:var(--glass); border:1px solid var(--line);
+    width:36px; height:36px; border-radius:50%; cursor:pointer; display:grid; place-items:center;
+  }
+  .hintbar{
+    position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:10;
+    font-size:11.5px; color:var(--dim); background:var(--glass); border:1px solid var(--line);
+    padding:7px 14px; border-radius:999px; backdrop-filter:blur(12px); white-space:nowrap;
+  }
+
+  /* shared-element morph */
+  ::view-transition-old(frame), ::view-transition-new(frame){ animation-duration:.42s }
+
+  .panel{
+    position:fixed; right:14px; top:14px; z-index:35; width:244px; padding:13px 14px 14px;
+    background:var(--glass); border:1px solid var(--line); border-radius:14px;
+    backdrop-filter:blur(16px); box-shadow:0 20px 44px rgba(0,0,0,.45);
+  }
+  .panel h2{margin:0 0 11px; font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--dim); font-weight:600}
+  .sw{display:flex; align-items:center; justify-content:space-between; font-size:11.5px; color:var(--dim); margin-bottom:10px; gap:10px}
+  .sw button{
+    font:inherit; font-size:11.5px; color:var(--ink); background:rgba(167,139,250,.22);
+    border:1px solid rgba(167,139,250,.45); border-radius:999px; padding:5px 12px; cursor:pointer;
+  }
+  .sw button[aria-pressed="false"]{background:rgba(255,255,255,.05); border-color:var(--line); color:var(--dim)}
+  .ctl label{display:flex; justify-content:space-between; font-size:11.5px; color:var(--dim); margin-bottom:4px}
+  .ctl label em{font-style:normal; color:var(--ink); font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none; appearance:none; width:100%; height:16px; background:transparent; display:block; cursor:pointer}
+  input[type=range]::-webkit-slider-runnable-track{height:3px; border-radius:3px; background:rgba(255,255,255,.16)}
+  input[type=range]::-moz-range-track{height:3px; border-radius:3px; background:rgba(255,255,255,.16)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:13px; height:13px; border-radius:50%; background:var(--accent); margin-top:-5px; border:2px solid #130d24}
+  input[type=range]::-moz-range-thumb{width:13px; height:13px; border-radius:50%; background:var(--accent); border:2px solid #130d24}
+  .hintp{margin:10px 0 0; font-size:10.5px; line-height:1.5; color:var(--dim)}
+  footer{
+    position:fixed; left:0; right:0; bottom:0; text-align:center; font-size:11px; color:var(--dim);
+    padding:9px; background:linear-gradient(transparent,rgba(10,8,18,.92) 40%); z-index:5;
+  }
+  footer a{color:var(--dim)}
+  @media (max-width:880px){ .panel{position:static; width:auto; margin:0 0 20px} footer{display:none} }
+  @media (prefers-reduced-motion:reduce){ .thumb{transition:none} }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+
+<main>
+  <p class="eyebrow">Component · Drop 5</p>
+  <h1>A lightbox made of scroll</h1>
+  <p class="lede">
+    Most lightboxes rebuild the browser: a transform-emulated carousel, a JS swipe engine, a bespoke
+    close gesture. <b>ramka</b> takes the opposite route — slides ride <b>real CSS scroll snapping</b>,
+    opening is a <b>shared-element view transition</b> (<code>view-transition-name</code> on the thumb
+    and on the opened frame), and dismissal is a pull that yields to whatever the scroller is already
+    doing. The result is native momentum, native accessibility, and a crossfade where the API is missing.
+  </p>
+
+  <div class="grid" id="grid"></div>
+</main>
+
+<dialog id="lb">
+  <div class="bar">
+    <span class="count" id="count">1 / 9</span>
+    <button class="close" id="close" aria-label="Close">✕</button>
+  </div>
+  <div id="rail"></div>
+  <div class="hintbar" id="hint">swipe or ← → · pull down to dismiss · esc</div>
+</dialog>
+
+<aside class="panel">
+  <h2>Lightbox</h2>
+  <div class="sw"><span>View transitions</span><button id="vt" aria-pressed="true">on</button></div>
+  <div class="sw"><span>Scroll snap</span><button id="snap" aria-pressed="true">mandatory</button></div>
+  <div class="ctl"><label for="th">Dismiss threshold <em id="thv"></em></label>
+    <input id="th" type="range" min="40" max="220" step="5" value="120"></div>
+  <p class="hintp" id="support">checking support…</p>
+</aside>
+
+<footer>Inspired by <a href="https://github.com/arturbien/ramka">arturbien/ramka</a> · UI Spotlight Day 189 · Drop #5</footer>
+
+<script>
+(function(){
+"use strict";
+
+/* nine procedural "photographs" so the drop stays self-contained */
+var SHOTS = [
+  ['Low tide',      'linear-gradient(170deg,#ffb37b,#7b2d6b 62%,#191033)'],
+  ['Pylon',         'linear-gradient(200deg,#89f7fe,#1b4f72 70%,#07121f)'],
+  ['Night market',  'linear-gradient(150deg,#ffd166,#ef476f 58%,#2b1239)'],
+  ['Shelterbelt',   'linear-gradient(190deg,#a8e063,#1d6a4f 66%,#07211b)'],
+  ['Fog, 06:12',    'linear-gradient(160deg,#dfe9f3,#8491a3 60%,#2b3444)'],
+  ['Pier lights',   'linear-gradient(210deg,#fbc2eb,#7b4397 64%,#160a28)'],
+  ['Saltworks',     'linear-gradient(175deg,#f6d365,#b24592 62%,#241033)'],
+  ['Transit hall',  'linear-gradient(195deg,#9bb5ff,#263a7a 66%,#0a0f26)'],
+  ['Last ferry',    'linear-gradient(165deg,#ff9a9e,#30475e 62%,#0d1420)']
+];
+function art(i){
+  var g = SHOTS[i][1];
+  return g + ', radial-gradient(60% 40% at ' + (22+i*7%60) + '% ' + (18+i*11%50) + '%, ' +
+         'rgba(255,255,255,.4), transparent 60%)';
+}
+
+var cfg = { vt:true, snap:true, threshold:120 };
+var hasVT = typeof document.startViewTransition === 'function';
+document.getElementById('support').textContent = hasVT
+  ? 'View Transitions available — opening morphs the frame.'
+  : 'No View Transitions here — the same code path crossfades instead.';
+
+/* ── build the grid ── */
+var grid = document.getElementById('grid'), rail = document.getElementById('rail');
+SHOTS.forEach(function(s, i){
+  var b = document.createElement('button');
+  b.className = 'thumb'; b.type = 'button'; b.dataset.i = i;
+  b.setAttribute('aria-label', 'Open ' + s[0]);
+  b.innerHTML = '<i style="background:'+art(i)+'"></i><b>'+s[0]+'</b>';
+  grid.appendChild(b);
+
+  var sl = document.createElement('div');
+  sl.className = 'slide'; sl.dataset.i = i;
+  sl.innerHTML = '<figure><i style="background:'+art(i)+'"></i>'+
+                 '<figcaption>'+s[0]+' — '+(i+1)+' of '+SHOTS.length+'</figcaption></figure>';
+  rail.appendChild(sl);
+});
+
+var lb = document.getElementById('lb');
+var countEl = document.getElementById('count');
+var current = 0;
+
+/* ── open: exactly one element carries the name in each state ── */
+function morph(nameBefore, nameAfter, mutate){
+  if (!(cfg.vt && hasVT)){ mutate(); return; }
+  nameBefore.style.viewTransitionName = 'frame';
+  var vt = document.startViewTransition(function(){
+    nameBefore.style.viewTransitionName = '';   /* old state keeps its snapshot */
+    mutate();
+    nameAfter.style.viewTransitionName = 'frame';
+  });
+  vt.finished.catch(function(){}).then(function(){
+    nameBefore.style.viewTransitionName = '';
+    nameAfter.style.viewTransitionName = '';
+  });
+  return vt;
+}
+
+function open(i){
+  current = i;
+  var thumb = grid.querySelector('.thumb[data-i="'+i+'"]');
+  var target = rail.querySelector('.slide[data-i="'+i+'"] figure');
+  morph(thumb, target, function(){
+    lb.showModal();
+    /* jump the scroller straight to the chosen slide, no animation */
+    rail.scrollLeft = rail.clientWidth * i;
+    sync();
+  });
+}
+
+function close(){
+  var target = rail.querySelector('.slide[data-i="'+current+'"] figure');
+  var thumb = grid.querySelector('.thumb[data-i="'+current+'"]');
+  var vt = morph(target, thumb, function(){
+    lb.close(); rail.style.transform = ''; lb.style.opacity = '';
+  });
+  var focus = function(){ thumb.focus({ preventScroll:true }); };
+  if (vt && vt.finished) vt.finished.catch(function(){}).then(focus); else focus();
+}
+
+grid.addEventListener('click', function(e){
+  var t = e.target.closest('.thumb'); if (!t) return;
+  open(parseInt(t.dataset.i,10));
+});
+document.getElementById('close').addEventListener('click', close);
+lb.addEventListener('cancel', function(e){ e.preventDefault(); close(); });
+
+/* ── the scroller is the carousel: read it, never drive it ── */
+function sync(){
+  var i = Math.round(rail.scrollLeft / Math.max(1, rail.clientWidth));
+  current = Math.max(0, Math.min(SHOTS.length-1, i));
+  countEl.textContent = (current+1) + ' / ' + SHOTS.length;
+}
+rail.addEventListener('scroll', function(){
+  clearTimeout(sync.t); sync.t = setTimeout(sync, 60);
+}, {passive:true});
+window.addEventListener('keydown', function(e){
+  if (!lb.open) return;
+  if (e.key === 'ArrowRight') rail.scrollBy({ left: rail.clientWidth, behavior:'smooth' });
+  if (e.key === 'ArrowLeft')  rail.scrollBy({ left:-rail.clientWidth, behavior:'smooth' });
+});
+
+/* ── pull to dismiss: elastic, and it yields to a live horizontal scroll ── */
+var pull = { active:false, y0:0, dy:0, id:null };
+rail.addEventListener('pointerdown', function(e){
+  if (e.pointerType === 'mouse') return;      /* mouse uses the wheel path below */
+  pull.active = true; pull.y0 = e.clientY; pull.dy = 0; pull.id = e.pointerId;
+});
+rail.addEventListener('pointermove', function(e){
+  if (!pull.active || e.pointerId !== pull.id) return;
+  var dy = e.clientY - pull.y0;
+  /* a horizontal swipe in progress wins — the scroller keeps the gesture */
+  if (Math.abs(rail.scrollLeft % rail.clientWidth) > 6) { pull.dy = 0; paint(0); return; }
+  pull.dy = dy > 0 ? dy : dy*0.25;
+  paint(pull.dy);
+});
+function endPull(){
+  if (!pull.active) return;
+  pull.active = false;
+  if (pull.dy > cfg.threshold) { paint(0); close(); }
+  else {
+    rail.style.transition = 'transform .32s cubic-bezier(.22,1,.36,1)';
+    paint(0);
+    setTimeout(function(){ rail.style.transition = ''; }, 340);
+  }
+  pull.dy = 0;
+}
+rail.addEventListener('pointerup', endPull);
+rail.addEventListener('pointercancel', endPull);
+window.addEventListener('blur', endPull);
+function paint(dy){
+  var k = Math.max(0, Math.min(1, dy/(cfg.threshold*2.2)));
+  rail.style.transform = 'translateY(' + (dy*0.6) + 'px) scale(' + (1 - k*0.12) + ')';
+  lb.style.opacity = String(1 - k*0.55);
+}
+/* trackpad / wheel dismissal, matching the touch threshold */
+var wheelAcc = 0, wheelT = 0;
+rail.addEventListener('wheel', function(e){
+  if (!lb.open) return;
+  if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;   /* horizontal: let it scroll */
+  wheelAcc += e.deltaY < 0 ? -e.deltaY : -e.deltaY*0.3;
+  wheelAcc = Math.max(0, wheelAcc);
+  paint(wheelAcc);
+  clearTimeout(wheelT);
+  wheelT = setTimeout(function(){
+    if (wheelAcc > cfg.threshold){ paint(0); close(); }
+    else { rail.style.transition = 'transform .3s'; paint(0);
+           setTimeout(function(){ rail.style.transition=''; }, 320); }
+    wheelAcc = 0;
+  }, 120);
+}, {passive:true});
+
+/* ── controls ── */
+var vtBtn = document.getElementById('vt'), snapBtn = document.getElementById('snap');
+vtBtn.addEventListener('click', function(){
+  cfg.vt = !cfg.vt;
+  vtBtn.setAttribute('aria-pressed', String(cfg.vt));
+  vtBtn.textContent = cfg.vt ? 'on' : 'off';
+});
+snapBtn.addEventListener('click', function(){
+  cfg.snap = !cfg.snap;
+  snapBtn.setAttribute('aria-pressed', String(cfg.snap));
+  snapBtn.textContent = cfg.snap ? 'mandatory' : 'none';
+  rail.style.scrollSnapType = cfg.snap ? 'x mandatory' : 'none';
+});
+var th = document.getElementById('th'), thv = document.getElementById('thv');
+function syncTh(){ cfg.threshold = parseInt(th.value,10); thv.textContent = cfg.threshold + ' px'; }
+th.addEventListener('input', syncTh); syncTh();
+})();
+</script>
+</body>
+</html>

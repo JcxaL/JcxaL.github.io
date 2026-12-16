@@ -1,0 +1,1186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Loftsman — Hull Lines Studio</title>
+<meta name="description" content="Draft a boat hull parametrically, read its real hydrostatics, and export the lines plan.">
+<style>
+  :root{
+    --ink:#060b14; --panel:#0c1422; --panel2:#101b2d; --edge:#1d2d45;
+    --line:#7fd4ff; --accent:#ffb45c; --good:#66e0a3; --warn:#ff7b72;
+    --text:#e8f1ff; --muted:#86a0bf; --grid:#15233a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--ink); color:var(--text);
+    font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    overflow:hidden;
+  }
+  #app{display:flex; flex-direction:column; height:100dvh}
+
+  /* ── top bar ───────────────────────────── */
+  header{
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    padding:9px 12px; background:linear-gradient(180deg,#0e1a2b,#0a1322);
+    border-bottom:1px solid var(--edge); flex:0 0 auto;
+  }
+  .brand{display:flex; align-items:baseline; gap:8px; margin-right:4px}
+  .brand b{font-size:15px; letter-spacing:.14em; text-transform:uppercase}
+  .brand span{font-size:10.5px; color:var(--muted); letter-spacing:.08em}
+  .spacer{flex:1 1 auto}
+  button, select{
+    font:inherit; color:var(--text); background:var(--panel2);
+    border:1px solid var(--edge); border-radius:8px; padding:6px 10px;
+    cursor:pointer; transition:background .15s, border-color .15s, transform .08s;
+  }
+  button:hover,select:hover{background:#17273f; border-color:#2b4d73}
+  button:active{transform:translateY(1px)}
+  button.pri{background:linear-gradient(180deg,#1b4e73,#143a58); border-color:#2a6a96}
+  .tabs{display:flex; background:var(--panel2); border:1px solid var(--edge); border-radius:9px; padding:3px; gap:2px}
+  .tabs button{border:0; background:transparent; padding:5px 12px; border-radius:6px; color:var(--muted); font-size:12.5px}
+  .tabs button[aria-selected="true"]{background:#19324f; color:var(--text)}
+
+  /* ── body ───────────────────────────── */
+  main{flex:1 1 auto; display:flex; min-height:0}
+  #stage{flex:1 1 auto; position:relative; min-width:0; display:flex; flex-direction:column}
+  #cvwrap{flex:1 1 auto; position:relative; min-height:0}
+  canvas{position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none}
+  #hint{
+    position:absolute; left:50%; bottom:10px; transform:translateX(-50%);
+    background:rgba(8,16,28,.78); border:1px solid var(--edge); border-radius:999px;
+    padding:5px 12px; color:var(--muted); font-size:11.5px; pointer-events:none;
+    backdrop-filter:blur(6px); white-space:nowrap; transition:opacity .4s;
+  }
+  #readout{
+    flex:0 0 auto; display:grid; gap:1px; background:var(--edge);
+    grid-template-columns:repeat(auto-fit,minmax(104px,1fr));
+    border-top:1px solid var(--edge);
+  }
+  .ro{background:#0a1221; padding:6px 9px}
+  .ro i{display:block; font-style:normal; font-size:9.5px; letter-spacing:.09em;
+        text-transform:uppercase; color:var(--muted)}
+  .ro b{font-weight:600; font-size:13.5px; font-variant-numeric:tabular-nums}
+  .ro b.hl{color:var(--line)}
+  .ro b.am{color:var(--accent)}
+
+  /* ── control panel ───────────────────────────── */
+  aside{
+    flex:0 0 268px; background:var(--panel); border-left:1px solid var(--edge);
+    overflow-y:auto; overscroll-behavior:contain; padding-bottom:18px;
+  }
+  .grp{border-bottom:1px solid var(--edge); padding:10px 12px 12px}
+  .grp h3{
+    margin:0 0 9px; font-size:10px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--accent); font-weight:600;
+  }
+  .row{margin-bottom:9px}
+  .row label{display:flex; justify-content:space-between; gap:8px; font-size:11.5px; color:var(--muted); margin-bottom:3px}
+  .row label em{font-style:normal; color:var(--text); font-variant-numeric:tabular-nums}
+  input[type=range]{
+    -webkit-appearance:none; appearance:none; width:100%; height:18px;
+    background:transparent; cursor:pointer; display:block;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:3px; border-radius:3px; background:#20334d}
+  input[type=range]::-moz-range-track{height:3px; border-radius:3px; background:#20334d}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:14px; height:14px; border-radius:50%;
+    background:var(--line); border:2px solid #0a1524; margin-top:-5.5px;
+    box-shadow:0 0 0 1px #2a6a96;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:14px; height:14px; border-radius:50%; background:var(--line);
+    border:2px solid #0a1524; box-shadow:0 0 0 1px #2a6a96;
+  }
+  .btns{display:flex; flex-wrap:wrap; gap:6px}
+  .btns button{flex:1 1 auto; font-size:11.5px; padding:6px 8px}
+  .note{color:var(--muted); font-size:10.5px; line-height:1.4; margin-top:8px}
+  #panelToggle{display:none}
+  .toast{
+    position:fixed; left:50%; bottom:22px; transform:translate(-50%,16px);
+    background:#13263d; border:1px solid #2a6a96; color:var(--text);
+    padding:8px 14px; border-radius:10px; font-size:12.5px; opacity:0;
+    pointer-events:none; transition:opacity .25s, transform .25s; z-index:40;
+  }
+  .toast.on{opacity:1; transform:translate(-50%,0)}
+
+  @media (max-width:860px){
+    main{flex-direction:column}
+    aside{
+      flex:0 0 auto; border-left:0; border-top:1px solid var(--edge);
+      max-height:46dvh; width:100%;
+    }
+    aside[hidden]{display:none}
+    #panelToggle{display:inline-block}
+    .brand span{display:none}
+    header{gap:6px; padding:7px 9px}
+    button,select{padding:5px 8px; font-size:12px; border-radius:7px}
+    .tabs button{padding:5px 9px; font-size:12px}
+    #preset{max-width:148px}
+    #readout{grid-template-columns:repeat(auto-fit,minmax(86px,1fr))}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand"><b>Loftsman</b><span>Hull Lines Studio</span></div>
+    <div class="tabs" id="tabs" role="tablist">
+      <button role="tab" data-view="lines" aria-selected="true">Lines plan</button>
+      <button role="tab" data-view="three" aria-selected="false">3D</button>
+      <button role="tab" data-view="stab" aria-selected="false">Stability</button>
+    </div>
+    <select id="preset" title="Load a hull preset"></select>
+    <div class="spacer"></div>
+    <button id="panelToggle">Controls</button>
+    <button id="bSvg">SVG</button>
+    <button id="bPng">PNG</button>
+    <button id="bCsv">Offsets</button>
+    <button class="pri" id="bShare">Share</button>
+  </header>
+
+  <main>
+    <div id="stage">
+      <div id="cvwrap"><canvas id="cv"></canvas><div id="hint"></div></div>
+      <div id="readout"></div>
+    </div>
+    <aside id="panel"></aside>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ════════════════════════════════════════════════════
+   1 · PARAMETERS
+   ════════════════════════════════════════════════════ */
+var DEF = {
+  loa:11, beam:3.5, draft:1.15, free:.95,
+  xmax:.56, entry:1.8, run:1.3, transom:.34,
+  section:2.4, flare:.12, rocker:.3, sheer:.36,
+  wl:0, kg:.95, heel:12, stations:11, wlines:6
+};
+var P = {};
+for (var k in DEF) P[k] = DEF[k];
+
+var CTRL = [
+  { g:'Principal dimensions', items:[
+    { k:'loa',   l:'Length on waterline', min:3,   max:40,  step:.1,  u:'m' },
+    { k:'beam',  l:'Beam',                min:.6,  max:12,  step:.05, u:'m' },
+    { k:'draft', l:'Max draft',           min:.15, max:5,   step:.05, u:'m' },
+    { k:'free',  l:'Freeboard',           min:.15, max:3,   step:.05, u:'m' }
+  ]},
+  { g:'Hull form', items:[
+    { k:'xmax',    l:'Max-beam station', min:.35, max:.75, step:.01, u:'·L' },
+    { k:'entry',   l:'Bow fineness',     min:.6,  max:3.5, step:.05 },
+    { k:'run',     l:'Fineness of run',  min:.6,  max:3.5, step:.05 },
+    { k:'transom', l:'Transom width',    min:0,   max:.9,  step:.01, u:'·B' },
+    { k:'section', l:'Sections  V → box', min:1,   max:6,   step:.05 },
+    { k:'flare',   l:'Topside flare',    min:0,   max:.8,  step:.01 },
+    { k:'rocker',  l:'Keel rocker',      min:0,   max:.8,  step:.01 },
+    { k:'sheer',   l:'Sheer rise',       min:0,   max:1.2, step:.01 }
+  ]},
+  { g:'Loading & lofting grid', items:[
+    { k:'wl',       l:'Waterline offset', min:-.6, max:.6, step:.01, u:'m' },
+    { k:'kg',       l:'VCG above keel',   min:.1,  max:4,  step:.05, u:'m' },
+    { k:'heel',     l:'Heel angle',       min:0,   max:50, step:1,   u:'°' },
+    { k:'stations', l:'Stations',         min:7,   max:21, step:2,   int:1 },
+    { k:'wlines',   l:'Waterlines',       min:3,   max:10, step:1,   int:1 }
+  ]}
+];
+
+var PRESETS = {
+  'Sloop — cruising yacht': {loa:11,beam:3.5,draft:1.15,free:.95,xmax:.56,entry:1.8,run:1.3,transom:.34,section:2.4,flare:.12,rocker:.3,sheer:.36,kg:.95},
+  'Dinghy — clinker tender':{loa:4.2,beam:1.7,draft:.3,free:.46,xmax:.55,entry:1.4,run:1.1,transom:.62,section:1.8,flare:.22,rocker:.45,sheer:.5,kg:.3},
+  'Trawler — beam workboat':{loa:18,beam:6,draft:2.2,free:1.8,xmax:.5,entry:1.4,run:1.25,transom:.55,section:3.6,flare:.16,rocker:.18,sheer:.45,kg:1.55},
+  'Clipper — long & lean':  {loa:30,beam:6.4,draft:3,free:2.2,xmax:.52,entry:2.2,run:1.8,transom:.3,section:2.2,flare:.14,rocker:.25,sheer:.6,kg:1.95},
+  'Launch — planing hull':  {loa:7.5,beam:2.5,draft:.42,free:.8,xmax:.6,entry:1.5,run:.85,transom:.85,section:2.2,flare:.25,rocker:.08,sheer:.25,kg:.6},
+  'Canoe — double ender':   {loa:5.2,beam:.82,draft:.24,free:.32,xmax:.5,entry:2.1,run:2.1,transom:.02,section:1.9,flare:.08,rocker:.5,sheer:.4,kg:.25}
+};
+
+/* ════════════════════════════════════════════════════
+   2 · HULL SURFACE  y = f(x, z)
+   ════════════════════════════════════════════════════ */
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+
+/* half-beam factor along the length, 0 at the stem */
+function wprof(x){
+  x = clamp(x,0,1);
+  var s, p, w;
+  if (x < P.xmax){ s = P.xmax>0 ? x/P.xmax : 1; p = P.entry; }
+  else           { s = (1-P.xmax)>0 ? (1-x)/(1-P.xmax) : 1; p = P.run; }
+  w = Math.pow(Math.sin(Math.PI/2*clamp(s,0,1)), p);
+  if (x > P.xmax){                       /* fair the transom in */
+    var t = (x-P.xmax)/Math.max(1e-6,1-P.xmax);
+    w = w + P.transom*(1-w)*t*t;
+  }
+  return clamp(w,0,1);
+}
+
+/* keel depth below the design waterline, normalised so max = draft */
+var dnorm = 1;
+function dprofRaw(x){
+  x = clamp(x,0,1);
+  var forefoot = clamp(Math.pow(x/.18,.75),0,1);          /* stem sweeps up */
+  var r = (x-.6)/.6;
+  var rock = 1 - P.rocker*r*r;
+  var afterfoot = 1 - .12*P.rocker*Math.max(0,(x-.88)/.12);
+  return Math.max(.015, rock*forefoot*afterfoot);
+}
+function renorm(){
+  var m = 0;
+  for (var i=0;i<=120;i++) m = Math.max(m, dprofRaw(i/120));
+  dnorm = m || 1;
+}
+function depth(x){ return P.draft * dprofRaw(x)/dnorm; }
+
+/* deck height above the design waterline (sheer) */
+function deckH(x){
+  x = clamp(x,0,1);
+  var r = (x-.5)*2, bowBias = x<.5 ? 1.35 : 1;
+  return P.free * (1 + P.sheer*r*r*bowBias);
+}
+
+/* half-breadth at a height z (metres, 0 = design waterline).
+   Below the DWL the section fills from the keel with the V→U exponent;
+   above it the topside flares out to the deck edge. */
+function halfB(x,z){
+  var d = depth(x), h = deckH(x);
+  if (d+h <= 1e-6 || z <= -d) return 0;
+  var bh = P.beam/2 * wprof(x);        /* half-beam at the deck edge  */
+  var bw = bh/(1+P.flare);             /* half-beam at the waterline  */
+  if (z <= 0){
+    var tb = d>1e-6 ? clamp((z+d)/d, 0, 1) : 1;
+    return bw * Math.pow(tb, 1/P.section);
+  }
+  var tt = h>1e-6 ? clamp(z/h, 0, 1) : 1;
+  return bw + (bh-bw)*Math.pow(tt, 1.25);
+}
+function smooth(a,b,v){
+  var t = clamp((v-a)/(b-a),0,1); return t*t*(3-2*t);
+}
+/* height at which the hull reaches a given half-beam (for buttock lines) */
+function zAtHalfB(x, yb){
+  var d = depth(x), h = deckH(x);
+  if (halfB(x,h) < yb) return null;
+  var lo = -d, hi = h;
+  for (var i=0;i<26;i++){
+    var mid = (lo+hi)/2;
+    if (halfB(x,mid) < yb) lo = mid; else hi = mid;
+  }
+  return (lo+hi)/2;
+}
+
+/* ════════════════════════════════════════════════════
+   3 · HYDROSTATICS  (Simpson / trapezoid integration)
+   ════════════════════════════════════════════════════ */
+var HS = {};
+function hydro(){
+  var N = 80, L = P.loa, dx = L/N, RHO = 1.025;
+  var Dmax = 0, maxDeck = 0;
+  for (var i=0;i<=N;i++){
+    Dmax = Math.max(Dmax, depth(i/N));
+    maxDeck = Math.max(maxDeck, deckH(i/N));
+  }
+  var wl = P.wl;
+  var V=0, Aw=0, Mx=0, Mz=0, It=0, S=0, Am=0, Bwl=0, xa=null, xb=null, Mxw=0;
+  var areas = new Float64Array(N+1), ywl = new Float64Array(N+1);
+
+  for (i=0;i<=N;i++){
+    var x = i/N, d = depth(x), h = deckH(x);
+    var top = Math.min(wl, h), A=0, g=0, m=0, y0=0;
+    if (top > -d){
+      var M = 26, dz = (top+d)/M, py = 0, pz = -d;
+      for (var j=0;j<=M;j++){
+        var z = -d + dz*j, y = halfB(x,z);
+        var w = (j===0||j===M) ? .5 : 1;
+        A += y*dz*w*2;                       /* both sides */
+        m += y*z*dz*w*2;                     /* 1st moment about DWL */
+        if (j>0) g += Math.hypot(y-py, z-pz)*2;
+        py=y; pz=z;
+      }
+      y0 = halfB(x, top);
+      if (xa===null) xa = x; xb = x;
+    }
+    areas[i]=A; ywl[i]=y0;
+    Am = Math.max(Am,A); Bwl = Math.max(Bwl, 2*y0);
+    var sw = (i===0||i===N) ? .5 : 1;
+    V  += A*dx*sw;
+    Mx += A*(x*L)*dx*sw;
+    Mz += m*dx*sw;
+    Aw += 2*y0*dx*sw;
+    Mxw+= 2*y0*(x*L)*dx*sw;
+    It += (2/3)*y0*y0*y0*dx*sw;
+    S  += g*dx*sw;
+  }
+
+  var Lwl = (xa===null) ? 0 : (xb-xa)*L;
+  var T = wl + Dmax;
+  var vcb = V>0 ? Mz/V : 0;                 /* relative to DWL (negative) */
+  var KB = vcb + Dmax;
+  var BM = V>0 ? It/V : 0;
+  var GM = KB + BM - P.kg;
+  var disp = V*RHO;
+
+  HS = {
+    Dmax:Dmax, maxDeck:maxDeck, T:T, Lwl:Lwl, Bwl:Bwl, V:V, disp:disp,
+    Aw:Aw, Am:Am, S:S, KB:KB, BM:BM, GM:GM,
+    LCB: V>0 ? Mx/V : 0, LCF: Aw>0 ? Mxw/Aw : 0,
+    Cb: (Lwl*Bwl*T)>0 ? V/(Lwl*Bwl*T) : 0,
+    Cm: (Bwl*T)>0 ? Am/(Bwl*T) : 0,
+    Cp: (Am*Lwl)>0 ? V/(Am*Lwl) : 0,
+    Cw: (Lwl*Bwl)>0 ? Aw/(Lwl*Bwl) : 0,
+    TPC: Aw*RHO/100,
+    areas:areas, ywl:ywl, N:N
+  };
+  /* wall-sided righting lever */
+  HS.GZ = function(deg){
+    var r = deg*Math.PI/180, tt = Math.tan(r);
+    return (HS.GM + .5*HS.BM*tt*tt) * Math.sin(r);
+  };
+  return HS;
+}
+
+/* ════════════════════════════════════════════════════
+   4 · CURVE BUILDERS (shared by canvas + SVG export)
+   ════════════════════════════════════════════════════ */
+function stationXs(){
+  var n = P.stations, a = [];
+  for (var i=0;i<n;i++) a.push(i/(n-1));
+  return a;
+}
+function sectionPts(x){            /* [y,z] from keel to deck edge */
+  var d = depth(x), h = deckH(x), pts = [], M = 30;
+  for (var j=0;j<=M;j++){
+    var z = -d + (d+h)*j/M;
+    pts.push([halfB(x,z), z]);
+  }
+  return pts;
+}
+function wlLevels(){
+  var n = P.wlines, out = [];
+  for (var i=0;i<n;i++) out.push(-HS.Dmax + (HS.Dmax+HS.maxDeck*.85)*i/(n-1));
+  return out;
+}
+function wlCurve(z){               /* half-breadth along the length */
+  var pts = [], M = 110;
+  for (var i=0;i<=M;i++){
+    var x = i/M;
+    pts.push([x*P.loa, halfB(x,z)]);
+  }
+  return pts;
+}
+function deckEdgeCurve(){
+  var pts = [], M = 110;
+  for (var i=0;i<=M;i++){
+    var x = i/M;
+    pts.push([x*P.loa, halfB(x, deckH(x))]);
+  }
+  return pts;
+}
+function profileCurve(which){      /* 'deck' | 'keel' */
+  var pts = [], M = 110;
+  for (var i=0;i<=M;i++){
+    var x = i/M;
+    pts.push([x*P.loa, which==='deck' ? deckH(x) : -depth(x)]);
+  }
+  return pts;
+}
+function buttockCurves(){
+  var out = [], n = 3;
+  for (var b=1;b<=n;b++){
+    var yb = (P.beam/2)*(b/(n+1)), pts = [];
+    for (var i=0;i<=110;i++){
+      var x = i/110, z = zAtHalfB(x, yb);
+      if (z!==null) pts.push([x*P.loa, z]);
+      else if (pts.length){ out.push({y:yb, pts:pts}); pts = []; }
+    }
+    if (pts.length) out.push({y:yb, pts:pts});
+  }
+  return out;
+}
+
+/* ════════════════════════════════════════════════════
+   5 · CANVAS SETUP
+   ════════════════════════════════════════════════════ */
+var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+var dpr = 1, VW = 0, VH = 0, view = 'lines', dirty = true;
+
+function resize(){
+  var r = document.getElementById('cvwrap').getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio||1, 2);
+  VW = Math.max(240, r.width); VH = Math.max(200, r.height);
+  cv.width = Math.round(VW*dpr); cv.height = Math.round(VH*dpr);
+  dirty = true;
+}
+window.addEventListener('resize', resize);
+
+function pane(c,r,title){
+  c.save();
+  c.strokeStyle = 'rgba(40,66,100,.55)'; c.lineWidth = 1;
+  c.strokeRect(r.x+.5, r.y+.5, r.w-1, r.h-1);
+  c.fillStyle = '#86a0bf'; c.font = '600 9.5px system-ui';
+  c.fillText(title.toUpperCase(), r.x+9, r.y+14);
+  c.restore();
+}
+function fitter(r, x0,x1, y0,y1, padX, padY){
+  padX = padX||26; padY = padY||26;
+  var sx = (r.w-padX*2)/Math.max(1e-6,(x1-x0));
+  var sy = (r.h-padY*2)/Math.max(1e-6,(y1-y0));
+  var s = Math.min(sx,sy);
+  var ox = r.x + r.w/2 - s*(x0+x1)/2;
+  var oy = r.y + r.h/2 + s*(y0+y1)/2;
+  return { s:s, X:function(v){ return ox + v*s; }, Y:function(v){ return oy - v*s; } };
+}
+/* independent x/y scales — for charts, not for hull geometry */
+function fitter2(r, x0,x1, y0,y1, padL, padR, padT, padB){
+  var sx = (r.w-padL-padR)/Math.max(1e-9,(x1-x0));
+  var sy = (r.h-padT-padB)/Math.max(1e-9,(y1-y0));
+  return {
+    X:function(v){ return r.x+padL + (v-x0)*sx; },
+    Y:function(v){ return r.y+r.h-padB - (v-y0)*sy; }
+  };
+}
+function poly(c, pts, f, close){
+  if (!pts.length) return;
+  c.beginPath();
+  c.moveTo(f.X(pts[0][0]), f.Y(pts[0][1]));
+  for (var i=1;i<pts.length;i++) c.lineTo(f.X(pts[i][0]), f.Y(pts[i][1]));
+  if (close) c.closePath();
+  c.stroke();
+}
+
+/* ── view A: the lines plan ── */
+function drawLines(c){
+  var wide = VW/VH > 1.18, r1,r2,r3;
+  if (wide){
+    var lw = VW*.6;
+    r1 = {x:0,y:0,w:lw,h:VH*.52};
+    r2 = {x:0,y:VH*.52,w:lw,h:VH*.48};
+    r3 = {x:lw,y:0,w:VW-lw,h:VH};
+  } else {
+    r1 = {x:0,y:0,w:VW,h:VH*.3};
+    r2 = {x:0,y:VH*.3,w:VW,h:VH*.28};
+    r3 = {x:0,y:VH*.58,w:VW,h:VH*.42};
+  }
+  var L = P.loa, D = HS.Dmax, Hd = HS.maxDeck, B = P.beam/2;
+  var sts = stationXs();
+
+  /* ─ sheer / profile plan ─ */
+  var f1 = fitter(r1, 0,L, -D,Hd, 30, 22);
+  pane(c,r1,'Sheer plan · profile');
+  c.save(); c.beginPath(); c.rect(r1.x,r1.y,r1.w,r1.h); c.clip();
+  c.lineWidth = 1; c.strokeStyle = 'rgba(70,104,150,.3)';
+  for (var i=0;i<sts.length;i++){
+    var X = f1.X(sts[i]*L);
+    c.beginPath(); c.moveTo(X, f1.Y(Hd)); c.lineTo(X, f1.Y(-D)); c.stroke();
+  }
+  c.strokeStyle = 'rgba(127,212,255,.3)'; c.setLineDash([5,4]);
+  c.beginPath(); c.moveTo(f1.X(0), f1.Y(0)); c.lineTo(f1.X(L), f1.Y(0)); c.stroke();
+  c.setLineDash([]);
+  /* immersed body */
+  var keel = profileCurve('keel');
+  c.beginPath();
+  c.moveTo(f1.X(0), f1.Y(P.wl));
+  for (i=0;i<keel.length;i++) c.lineTo(f1.X(keel[i][0]), f1.Y(Math.min(keel[i][1], P.wl)));
+  c.lineTo(f1.X(L), f1.Y(P.wl)); c.closePath();
+  c.fillStyle = 'rgba(42,106,150,.22)'; c.fill();
+  /* buttocks */
+  c.strokeStyle = 'rgba(255,180,92,.45)'; c.lineWidth = 1;
+  var bu = buttockCurves();
+  for (i=0;i<bu.length;i++) poly(c, bu[i].pts, f1);
+  /* deck + keel + stem + transom */
+  c.strokeStyle = '#e8f1ff'; c.lineWidth = 1.7;
+  poly(c, profileCurve('deck'), f1);
+  poly(c, keel, f1);
+  c.beginPath();
+  c.moveTo(f1.X(0), f1.Y(deckH(0))); c.lineTo(f1.X(0), f1.Y(-depth(0)));
+  c.moveTo(f1.X(L), f1.Y(deckH(1))); c.lineTo(f1.X(L), f1.Y(-depth(1)));
+  c.stroke();
+  /* current waterline */
+  c.strokeStyle = '#7fd4ff'; c.lineWidth = 1.4;
+  c.beginPath(); c.moveTo(f1.X(0), f1.Y(P.wl)); c.lineTo(f1.X(L), f1.Y(P.wl)); c.stroke();
+  c.fillStyle = '#7fd4ff'; c.font = '9.5px system-ui';
+  c.fillText('WL  T = '+HS.T.toFixed(2)+' m', f1.X(L)-96, f1.Y(P.wl)-5);
+  c.restore();
+
+  /* ─ half-breadth plan ─ */
+  var f2 = fitter(r2, 0,L, -B*.08, B, 30, 20);
+  pane(c,r2,'Half-breadth plan');
+  c.save(); c.beginPath(); c.rect(r2.x,r2.y,r2.w,r2.h); c.clip();
+  c.strokeStyle = 'rgba(70,104,150,.3)'; c.lineWidth = 1;
+  for (i=0;i<sts.length;i++){
+    var X2 = f2.X(sts[i]*L);
+    c.beginPath(); c.moveTo(X2, f2.Y(0)); c.lineTo(X2, f2.Y(B)); c.stroke();
+  }
+  c.strokeStyle = 'rgba(232,241,255,.55)';
+  c.beginPath(); c.moveTo(f2.X(0), f2.Y(0)); c.lineTo(f2.X(L), f2.Y(0)); c.stroke();
+  var lev = wlLevels();
+  for (i=0;i<lev.length;i++){
+    var t = i/(lev.length-1);
+    c.strokeStyle = 'rgba(102,224,163,'+(0.25+0.4*t).toFixed(3)+')'; c.lineWidth = 1;
+    poly(c, wlCurve(lev[i]), f2);
+  }
+  c.strokeStyle = '#7fd4ff'; c.lineWidth = 1.6; poly(c, wlCurve(P.wl), f2);
+  c.strokeStyle = '#e8f1ff'; c.lineWidth = 1.7; poly(c, deckEdgeCurve(), f2);
+  c.restore();
+
+  /* ─ body plan ─ */
+  var f3 = fitter(r3, -B,B, -D,Hd, 26, 26);
+  pane(c,r3,'Body plan · sections');
+  c.save(); c.beginPath(); c.rect(r3.x,r3.y,r3.w,r3.h); c.clip();
+  c.strokeStyle = 'rgba(70,104,150,.26)'; c.lineWidth = 1;
+  for (i=0;i<lev.length;i++){
+    var Yl = f3.Y(lev[i]);
+    c.beginPath(); c.moveTo(f3.X(-B), Yl); c.lineTo(f3.X(B), Yl); c.stroke();
+  }
+  for (i=1;i<=3;i++){
+    var yb = B*(i/4);
+    c.beginPath(); c.moveTo(f3.X(yb), f3.Y(-D)); c.lineTo(f3.X(yb), f3.Y(Hd));
+    c.moveTo(f3.X(-yb), f3.Y(-D)); c.lineTo(f3.X(-yb), f3.Y(Hd)); c.stroke();
+  }
+  c.strokeStyle = 'rgba(232,241,255,.4)';
+  c.beginPath(); c.moveTo(f3.X(0), f3.Y(Hd)); c.lineTo(f3.X(0), f3.Y(-D)); c.stroke();
+  c.strokeStyle = 'rgba(127,212,255,.35)'; c.setLineDash([5,4]);
+  c.beginPath(); c.moveTo(f3.X(-B), f3.Y(P.wl)); c.lineTo(f3.X(B), f3.Y(P.wl)); c.stroke();
+  c.setLineDash([]);
+  for (i=0;i<sts.length;i++){
+    var x = sts[i], pts = sectionPts(x), fwd = x <= P.xmax;
+    var sgn = fwd ? 1 : -1, mir = [];
+    for (var j=0;j<pts.length;j++) mir.push([sgn*pts[j][0], pts[j][1]]);
+    var em = (i===0 || i===sts.length-1);
+    c.lineWidth = em ? 1.7 : 1.15;
+    c.strokeStyle = fwd ? 'rgba(127,212,255,.9)' : 'rgba(255,180,92,.85)';
+    poly(c, mir, f3);
+    c.fillStyle = 'rgba(134,160,191,.8)'; c.font = '9px system-ui';
+    var tip = mir[mir.length-1];
+    c.fillText(String(i), f3.X(tip[0])+(fwd?4:-10), f3.Y(tip[1])-3);
+  }
+  c.fillStyle = 'rgba(134,160,191,.85)'; c.font = '9.5px system-ui';
+  c.fillText('AFT', r3.x+10, r3.y+r3.h-10);
+  c.fillText('FWD', r3.x+r3.w-32, r3.y+r3.h-10);
+  c.restore();
+}
+
+/* ── view B: 3D wireframe ── */
+var cam = { yaw:-0.62, pitch:0.42, auto:true, dist:2.5 };
+function project(p, level){
+  /* p = [x(m along length, centred), y(half-beam), z(height)];
+     level = true keeps the point out of the heel rotation (the sea stays flat) */
+  var hr = level ? 0 : P.heel*Math.PI/180;
+  var y = p[1]*Math.cos(hr) - p[2]*Math.sin(hr);
+  var z = p[1]*Math.sin(hr) + p[2]*Math.cos(hr);
+  var cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+  var X = p[0]*cy - y*sy, Y = p[0]*sy + y*cy;
+  var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  var Z = z*cp - Y*sp, D = Y*cp + z*sp;
+  var f = 1/(1 + D/(P.loa*cam.dist));
+  return [X*f, Z*f];
+}
+function draw3D(c){
+  var L = P.loa, sts = stationXs(), lev = wlLevels(), i, j;
+  var pts2 = [], all = [];
+  function P3(x,y,z){ var q = project([x*L - L/2, y, z]); all.push(q); return q; }
+  /* collect geometry */
+  var polys = [];
+  for (i=0;i<sts.length;i++){
+    var sp = sectionPts(sts[i]), a=[], b=[];
+    for (j=0;j<sp.length;j++){
+      a.push(P3(sts[i],  sp[j][0], sp[j][1]));
+      b.push(P3(sts[i], -sp[j][0], sp[j][1]));
+    }
+    polys.push({p:a, w:(i===0||i===sts.length-1)?1.8:1.05, col:'rgba(127,212,255,.85)'});
+    polys.push({p:b, w:(i===0||i===sts.length-1)?1.8:1.05, col:'rgba(127,212,255,.5)'});
+  }
+  for (i=0;i<lev.length;i++){
+    var wc = wlCurve(lev[i]), a2=[], b2=[];
+    for (j=0;j<wc.length;j+=2){
+      a2.push(P3(wc[j][0]/L,  wc[j][1], lev[i]));
+      b2.push(P3(wc[j][0]/L, -wc[j][1], lev[i]));
+    }
+    polys.push({p:a2, w:1, col:'rgba(102,224,163,.5)'});
+    polys.push({p:b2, w:1, col:'rgba(102,224,163,.3)'});
+  }
+  var de = deckEdgeCurve(), d1=[], d2=[];
+  for (j=0;j<de.length;j++){
+    d1.push(P3(de[j][0]/L,  de[j][1], deckH(de[j][0]/L)));
+    d2.push(P3(de[j][0]/L, -de[j][1], deckH(de[j][0]/L)));
+  }
+  polys.push({p:d1, w:1.9, col:'#e8f1ff'});
+  polys.push({p:d2, w:1.9, col:'#e8f1ff'});
+  var kl = profileCurve('keel'), k1=[];
+  for (j=0;j<kl.length;j++) k1.push(P3(kl[j][0]/L, 0, kl[j][1]));
+  polys.push({p:k1, w:1.9, col:'#ffb45c'});
+
+  /* fit all projected points */
+  var minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+  for (i=0;i<all.length;i++){
+    minX=Math.min(minX,all[i][0]); maxX=Math.max(maxX,all[i][0]);
+    minY=Math.min(minY,all[i][1]); maxY=Math.max(maxY,all[i][1]);
+  }
+  var pad = 46;
+  var s = Math.min((VW-pad*2)/Math.max(1e-6,maxX-minX), (VH-pad*2)/Math.max(1e-6,maxY-minY));
+  var ox = VW/2 - s*(minX+maxX)/2, oy = VH/2 + s*(minY+maxY)/2;
+  function SX(q){ return ox + q[0]*s; }
+  function SY(q){ return oy - q[1]*s; }
+
+  /* sea plane */
+  c.save();
+  var seaL = [], segs = 12;
+  for (i=0;i<=segs;i++){
+    var u = i/segs;
+    seaL.push(project([u*L - L/2, -P.beam*1.1, P.wl], true));
+    seaL.push(project([u*L - L/2,  P.beam*1.1, P.wl], true));
+  }
+  c.strokeStyle = 'rgba(42,106,150,.35)'; c.lineWidth = 1;
+  for (i=0;i<seaL.length;i+=2){
+    c.beginPath(); c.moveTo(SX(seaL[i]),SY(seaL[i])); c.lineTo(SX(seaL[i+1]),SY(seaL[i+1])); c.stroke();
+  }
+  c.beginPath();
+  var corners = [
+    project([-L/2-1, -P.beam*1.1, P.wl], true), project([L/2+1, -P.beam*1.1, P.wl], true),
+    project([ L/2+1,  P.beam*1.1, P.wl], true), project([-L/2-1, P.beam*1.1, P.wl], true)
+  ];
+  c.moveTo(SX(corners[0]),SY(corners[0]));
+  for (i=1;i<4;i++) c.lineTo(SX(corners[i]),SY(corners[i]));
+  c.closePath(); c.fillStyle = 'rgba(42,106,150,.13)'; c.fill();
+
+  for (i=0;i<polys.length;i++){
+    var pp = polys[i].p;
+    if (pp.length<2) continue;
+    c.strokeStyle = polys[i].col; c.lineWidth = polys[i].w;
+    c.beginPath(); c.moveTo(SX(pp[0]),SY(pp[0]));
+    for (j=1;j<pp.length;j++) c.lineTo(SX(pp[j]),SY(pp[j]));
+    c.stroke();
+  }
+  c.restore();
+  c.fillStyle = 'rgba(134,160,191,.9)'; c.font = '10px system-ui';
+  c.fillText('heel '+P.heel.toFixed(0)+'°  ·  drag to orbit  ·  '+(cam.auto?'auto-rotating':'manual'), 14, VH-14);
+}
+
+/* ── view C: stability ── */
+function drawStab(c){
+  var wide = VW/VH > 1.1;
+  var rA = wide ? {x:0,y:0,w:VW*.54,h:VH} : {x:0,y:0,w:VW,h:VH*.52};
+  var rB = wide ? {x:VW*.54,y:0,w:VW*.46,h:VH} : {x:0,y:VH*.52,w:VW,h:VH*.48};
+
+  /* ── GZ curve ── */
+  pane(c,rA,'Righting lever  GZ  (wall-sided, valid to ~20°)');
+  var maxDeg = 45, gzMax = .05, i;
+  for (i=0;i<=maxDeg;i++) gzMax = Math.max(gzMax, HS.GZ(i));
+  gzMax = Math.max(gzMax, HS.GM*0.9, .05);
+  var gzMin = Math.min(0, HS.GZ(maxDeg), HS.GM*0.9);
+  var f = fitter2(rA, 0, maxDeg, gzMin, gzMax*1.1, 58, 26, 34, 38);
+  c.save(); c.beginPath(); c.rect(rA.x,rA.y,rA.w,rA.h); c.clip();
+  c.fillStyle = 'rgba(134,160,191,.9)'; c.font = '9.5px system-ui';
+  c.strokeStyle = 'rgba(70,104,150,.3)'; c.lineWidth = 1;
+  for (i=0;i<=maxDeg;i+=5){
+    c.beginPath(); c.moveTo(f.X(i), f.Y(gzMin)); c.lineTo(f.X(i), f.Y(gzMax*1.1)); c.stroke();
+    if (i%10===0) c.fillText(i+'°', f.X(i)-7, f.Y(gzMin)+15);
+  }
+  for (i=0;i<=5;i++){
+    var gy = gzMin + (gzMax*1.1-gzMin)*i/5;
+    c.beginPath(); c.moveTo(f.X(0), f.Y(gy)); c.lineTo(f.X(maxDeg), f.Y(gy)); c.stroke();
+    c.fillText(gy.toFixed(2), rA.x+12, f.Y(gy)+3);
+  }
+  c.strokeStyle = 'rgba(232,241,255,.45)'; c.lineWidth = 1.2;
+  c.beginPath(); c.moveTo(f.X(0), f.Y(0)); c.lineTo(f.X(maxDeg), f.Y(0)); c.stroke();
+  /* initial slope: GZ ≈ GM·θ, so the tangent hits GM at one radian */
+  c.strokeStyle = 'rgba(255,180,92,.55)'; c.setLineDash([4,4]); c.lineWidth = 1.2;
+  c.beginPath(); c.moveTo(f.X(0), f.Y(0));
+  var tEnd = Math.min(maxDeg, 57.3);
+  c.lineTo(f.X(tEnd), f.Y(HS.GM*tEnd/57.3)); c.stroke(); c.setLineDash([]);
+  c.fillStyle = 'rgba(255,180,92,.95)'; c.font = '600 10.5px system-ui';
+  c.fillText('GM = '+HS.GM.toFixed(2)+' m', f.X(maxDeg*.52), f.Y(HS.GM*maxDeg*.52/57.3)-7);
+  /* the curve */
+  var pts = [];
+  for (i=0;i<=maxDeg;i++) pts.push([i, HS.GZ(i)]);
+  c.beginPath(); c.moveTo(f.X(0), f.Y(0));
+  for (i=0;i<pts.length;i++) c.lineTo(f.X(pts[i][0]), f.Y(pts[i][1]));
+  c.lineTo(f.X(maxDeg), f.Y(0)); c.closePath();
+  c.fillStyle = HS.GM>0 ? 'rgba(102,224,163,.14)' : 'rgba(255,123,114,.16)'; c.fill();
+  c.strokeStyle = HS.GM>0 ? '#66e0a3' : '#ff7b72'; c.lineWidth = 2.1;
+  poly(c, pts, f);
+  /* marker at the current heel */
+  var gz = HS.GZ(Math.min(P.heel, maxDeg));
+  c.strokeStyle = '#7fd4ff'; c.lineWidth = 1.3;
+  c.beginPath(); c.moveTo(f.X(Math.min(P.heel,maxDeg)), f.Y(0));
+  c.lineTo(f.X(Math.min(P.heel,maxDeg)), f.Y(gz)); c.stroke();
+  c.beginPath(); c.arc(f.X(Math.min(P.heel,maxDeg)), f.Y(gz), 4.5, 0, 6.2832);
+  c.fillStyle = '#7fd4ff'; c.fill();
+  c.fillStyle = '#e8f1ff'; c.font = '600 11.5px system-ui';
+  var lab = 'GZ('+P.heel.toFixed(0)+'°) = '+gz.toFixed(3)+' m';
+  var lx = f.X(Math.min(P.heel,maxDeg)) + 9;
+  if (lx > rA.x+rA.w-120) lx -= 130;
+  c.fillText(lab, lx, f.Y(gz)-9);
+  c.fillStyle = 'rgba(134,160,191,.85)'; c.font = '10px system-ui';
+  c.fillText('righting moment at '+P.heel.toFixed(0)+'°  =  '+(gz*HS.disp).toFixed(1)+' t·m',
+             rA.x+16, rA.y+rA.h-14);
+  c.restore();
+
+  /* ── heeled midship section ── */
+  pane(c,rB,'Midship section, heeled');
+  var hr = P.heel*Math.PI/180, ch = Math.cos(hr), sh = Math.sin(hr);
+  function rot(y,z){ return [y*ch - z*sh, y*sh + z*ch]; }
+  var sp = sectionPts(P.xmax), outline = [], jj;
+  for (jj=sp.length-1; jj>=0; jj--) outline.push(rot(-sp[jj][0], sp[jj][1]));
+  for (jj=0; jj<sp.length; jj++)    outline.push(rot( sp[jj][0], sp[jj][1]));
+  var G  = rot(0, -HS.Dmax + P.kg);
+  var Bc = rot(HS.BM*Math.sin(hr)*0.6, -HS.Dmax + HS.KB);
+  var mnx=1e9,mxx=-1e9,mny=1e9,mxy=-1e9;
+  var bb = outline.concat([G,Bc]);
+  for (jj=0;jj<bb.length;jj++){
+    mnx=Math.min(mnx,bb[jj][0]); mxx=Math.max(mxx,bb[jj][0]);
+    mny=Math.min(mny,bb[jj][1]); mxy=Math.max(mxy,bb[jj][1]);
+  }
+  var padm = (mxx-mnx)*.12;
+  var fb = fitter(rB, mnx-padm, mxx+padm, Math.min(mny,P.wl)-padm, Math.max(mxy,P.wl)+padm, 30, 34);
+  c.save(); c.beginPath(); c.rect(rB.x,rB.y,rB.w,rB.h); c.clip();
+  var wy = fb.Y(P.wl);
+  c.fillStyle = 'rgba(42,106,150,.2)';
+  c.fillRect(rB.x, wy, rB.w, rB.y+rB.h-wy);
+  c.strokeStyle = 'rgba(127,212,255,.65)'; c.lineWidth = 1.4;
+  c.beginPath(); c.moveTo(rB.x, wy); c.lineTo(rB.x+rB.w, wy); c.stroke();
+  c.strokeStyle = '#e8f1ff'; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(fb.X(outline[0][0]), fb.Y(outline[0][1]));
+  for (jj=1;jj<outline.length;jj++) c.lineTo(fb.X(outline[jj][0]), fb.Y(outline[jj][1]));
+  c.stroke();
+  /* lever arm between the verticals through G and B */
+  c.strokeStyle = 'rgba(255,255,255,.22)'; c.setLineDash([3,4]); c.lineWidth = 1;
+  c.beginPath();
+  c.moveTo(fb.X(G[0]), rB.y+10); c.lineTo(fb.X(G[0]), rB.y+rB.h-10);
+  c.moveTo(fb.X(Bc[0]), rB.y+10); c.lineTo(fb.X(Bc[0]), rB.y+rB.h-10);
+  c.stroke(); c.setLineDash([]);
+  function mark(pt,col,lab){
+    c.strokeStyle = col; c.lineWidth = 1.6;
+    c.beginPath(); c.arc(fb.X(pt[0]), fb.Y(pt[1]), 5.5, 0, 6.2832); c.stroke();
+    c.beginPath();
+    c.moveTo(fb.X(pt[0])-8, fb.Y(pt[1])); c.lineTo(fb.X(pt[0])+8, fb.Y(pt[1]));
+    c.moveTo(fb.X(pt[0]), fb.Y(pt[1])-8); c.lineTo(fb.X(pt[0]), fb.Y(pt[1])+8);
+    c.stroke();
+    c.fillStyle = col; c.font = '600 11.5px system-ui';
+    c.fillText(lab, fb.X(pt[0])+10, fb.Y(pt[1])-8);
+  }
+  mark(G,'#ffb45c','G'); mark(Bc,'#66e0a3','B');
+  c.fillStyle = 'rgba(134,160,191,.92)'; c.font = '10.5px system-ui';
+  c.fillText('KB '+HS.KB.toFixed(2)+'   BM '+HS.BM.toFixed(2)+'   KM '+(HS.KB+HS.BM).toFixed(2)+
+             '   KG '+P.kg.toFixed(2)+'  (m)', rB.x+14, rB.y+rB.h-14);
+  c.restore();
+}
+
+/* ── master render ── */
+function render(){
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,VW,VH);
+  var g = ctx.createLinearGradient(0,0,0,VH);
+  g.addColorStop(0,'#081120'); g.addColorStop(1,'#050a13');
+  ctx.fillStyle = g; ctx.fillRect(0,0,VW,VH);
+  /* blueprint grid */
+  ctx.strokeStyle = 'rgba(42,74,112,.22)'; ctx.lineWidth = 1;
+  for (var x=0;x<VW;x+=32){ ctx.beginPath(); ctx.moveTo(x+.5,0); ctx.lineTo(x+.5,VH); ctx.stroke(); }
+  for (var y=0;y<VH;y+=32){ ctx.beginPath(); ctx.moveTo(0,y+.5); ctx.lineTo(VW,y+.5); ctx.stroke(); }
+  if (view==='lines') drawLines(ctx);
+  else if (view==='three') draw3D(ctx);
+  else drawStab(ctx);
+}
+
+/* ════════════════════════════════════════════════════
+   6 · UI
+   ════════════════════════════════════════════════════ */
+var inputs = {}, labels = {};
+function buildPanel(){
+  var aside = document.getElementById('panel'), html = '';
+  for (var i=0;i<CTRL.length;i++){
+    var G = CTRL[i];
+    html += '<div class="grp"><h3>'+G.g+'</h3>';
+    for (var j=0;j<G.items.length;j++){
+      var it = G.items[j];
+      html += '<div class="row"><label for="s_'+it.k+'">'+it.l+
+              ' <em id="v_'+it.k+'"></em></label>'+
+              '<input type="range" id="s_'+it.k+'" min="'+it.min+'" max="'+it.max+
+              '" step="'+it.step+'" value="'+P[it.k]+'"></div>';
+    }
+    html += '</div>';
+  }
+  html += '<div class="grp"><h3>Design file</h3><div class="btns">'+
+          '<button id="bSave">Save</button><button id="bLoad">Load</button>'+
+          '<button id="bJson">Export JSON</button><button id="bReset">Reset</button>'+
+          '</div><p class="note">Hull form is parametric: every slider refairs the surface and '+
+          're-integrates the hydrostatics (Simpson’s rule over 80 stations). Offsets export as '+
+          'a millimetre table; the lines plan exports as vector SVG.</p></div>';
+  aside.innerHTML = html;
+
+  for (i=0;i<CTRL.length;i++){
+    for (j=0;j<CTRL[i].items.length;j++){
+      (function(it){
+        var el = document.getElementById('s_'+it.k);
+        inputs[it.k] = el; labels[it.k] = document.getElementById('v_'+it.k);
+        el.addEventListener('input', function(){
+          P[it.k] = it.int ? Math.round(+el.value) : +el.value;
+          if (it.k==='rocker') renorm();
+          update(true);
+        });
+      })(CTRL[i].items[j]);
+    }
+  }
+  document.getElementById('bSave').onclick  = function(){ store('loftsman_slot', P); toast('Design saved to this browser'); };
+  document.getElementById('bLoad').onclick  = function(){
+    var s = read('loftsman_slot');
+    if (!s){ toast('No saved design yet'); return; }
+    apply(s); toast('Design loaded');
+  };
+  document.getElementById('bJson').onclick  = exportJSON;
+  document.getElementById('bReset').onclick = function(){ apply(DEF); toast('Reset to the default sloop'); };
+}
+
+function syncInputs(){
+  for (var i=0;i<CTRL.length;i++){
+    for (var j=0;j<CTRL[i].items.length;j++){
+      var it = CTRL[i].items[j], el = inputs[it.k];
+      if (!el) continue;
+      el.value = P[it.k];
+      var v = P[it.k], txt;
+      if (it.int) txt = String(Math.round(v));
+      else if (it.u === 'm') txt = v.toFixed(2)+' m';
+      else if (it.u) txt = v.toFixed(2)+' '+it.u;
+      else txt = v.toFixed(2);
+      if (it.k==='heel') txt = Math.round(v)+'°';
+      labels[it.k].textContent = txt;
+    }
+  }
+}
+
+var ROWS = [
+  ['Displacement', function(){ return HS.disp.toFixed(HS.disp<10?2:1)+' t'; }, 'hl'],
+  ['Volume',       function(){ return HS.V.toFixed(HS.V<10?2:1)+' m³'; }, ''],
+  ['LWL × BWL',    function(){ return HS.Lwl.toFixed(1)+' × '+HS.Bwl.toFixed(2); }, ''],
+  ['Draft T',      function(){ return HS.T.toFixed(2)+' m'; }, ''],
+  ['Cb',           function(){ return HS.Cb.toFixed(3); }, 'am'],
+  ['Cp',           function(){ return HS.Cp.toFixed(3); }, 'am'],
+  ['Cm',           function(){ return HS.Cm.toFixed(3); }, ''],
+  ['Cw',           function(){ return HS.Cw.toFixed(3); }, ''],
+  ['LCB from bow', function(){ return HS.LCB.toFixed(2)+' m'; }, ''],
+  ['Wetted area',  function(){ return HS.S.toFixed(1)+' m²'; }, ''],
+  ['TPC',          function(){ return HS.TPC.toFixed(3)+' t/cm'; }, ''],
+  ['GM',           function(){ return HS.GM.toFixed(2)+' m'; }, 'hl']
+];
+function buildReadout(){
+  var el = document.getElementById('readout'), h = '';
+  for (var i=0;i<ROWS.length;i++)
+    h += '<div class="ro"><i>'+ROWS[i][0]+'</i><b id="ro'+i+'" class="'+ROWS[i][2]+'">–</b></div>';
+  el.innerHTML = h;
+}
+function syncReadout(){
+  for (var i=0;i<ROWS.length;i++){
+    var b = document.getElementById('ro'+i);
+    if (b) b.textContent = ROWS[i][1]();
+  }
+  var gm = document.getElementById('ro11');
+  if (gm) gm.style.color = HS.GM > 0.15 ? '' : '#ff7b72';
+}
+
+function update(fromUI){
+  hydro();
+  syncReadout();
+  if (!fromUI) syncInputs(); else syncLabelsOnly();
+  dirty = true;
+  saveHashSoon();
+}
+function syncLabelsOnly(){
+  for (var i=0;i<CTRL.length;i++)
+    for (var j=0;j<CTRL[i].items.length;j++){
+      var it = CTRL[i].items[j], v = P[it.k], txt;
+      if (it.int) txt = String(Math.round(v));
+      else if (it.k==='heel') txt = Math.round(v)+'°';
+      else if (it.u) txt = v.toFixed(2)+(it.u==='m'?' m':' '+it.u);
+      else txt = v.toFixed(2);
+      labels[it.k].textContent = txt;
+    }
+}
+function apply(src){
+  for (var k in DEF) if (src[k] !== undefined && isFinite(src[k])) P[k] = +src[k];
+  P.stations = Math.max(7, Math.min(21, Math.round(P.stations/2)*2+1));
+  P.wlines = Math.max(3, Math.min(10, Math.round(P.wlines)));
+  renorm(); update(false);
+}
+
+/* tabs */
+var tabs = document.getElementById('tabs');
+tabs.addEventListener('click', function(e){
+  var b = e.target.closest('button'); if (!b) return;
+  var bs = tabs.querySelectorAll('button');
+  for (var i=0;i<bs.length;i++) bs[i].setAttribute('aria-selected', bs[i]===b ? 'true':'false');
+  view = b.dataset.view; dirty = true; setHint();
+});
+function setHint(){
+  var h = document.getElementById('hint');
+  h.textContent = view==='lines' ? 'Sheer, half-breadth and body plan — refaired live from the sliders'
+    : view==='three' ? 'Drag to orbit · double-tap to resume auto-rotate'
+    : 'GZ curve from the wall-sided formula GZ = (GM + ½·BM·tan²θ)·sinθ';
+  h.style.opacity = 1;
+  clearTimeout(setHint.t);
+  setHint.t = setTimeout(function(){ h.style.opacity = 0; }, 4200);
+}
+
+/* presets */
+var sel = document.getElementById('preset');
+(function(){
+  var h = '';
+  for (var name in PRESETS) h += '<option value="'+name+'">'+name+'</option>';
+  sel.innerHTML = h;
+  sel.onchange = function(){
+    var p = PRESETS[sel.value]; if (!p) return;
+    var merged = {}; for (var k in DEF) merged[k] = DEF[k];
+    for (k in p) merged[k] = p[k];
+    merged.wl = P.wl; merged.heel = P.heel;
+    merged.stations = P.stations; merged.wlines = P.wlines;
+    apply(merged); toast(sel.value.split('—')[0].trim()+' loaded');
+  };
+})();
+
+/* orbit */
+(function(){
+  var drag = false, lx=0, ly=0;
+  cv.addEventListener('pointerdown', function(e){
+    if (view!=='three') return;
+    drag = true; cam.auto = false; lx = e.clientX; ly = e.clientY;
+    cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener('pointermove', function(e){
+    if (!drag) return;
+    cam.yaw   += (e.clientX-lx)*0.008;
+    cam.pitch  = clamp(cam.pitch + (e.clientY-ly)*0.006, -0.1, 1.25);
+    lx = e.clientX; ly = e.clientY; dirty = true;
+  });
+  function end(e){
+    if (!drag) return;
+    drag = false;
+    try { cv.releasePointerCapture(e.pointerId); } catch(err){}
+  }
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+  cv.addEventListener('dblclick', function(){ if (view==='three'){ cam.auto = true; dirty = true; } });
+})();
+
+/* mobile panel toggle */
+document.getElementById('panelToggle').onclick = function(){
+  var p = document.getElementById('panel');
+  p.hidden = !p.hidden;
+  setTimeout(resize, 30);
+};
+
+/* ════════════════════════════════════════════════════
+   7 · PERSISTENCE, SHARING, EXPORT
+   ════════════════════════════════════════════════════ */
+function store(key,obj){ try { localStorage.setItem(key, JSON.stringify(obj)); } catch(e){} }
+function read(key){
+  try { var s = localStorage.getItem(key); return s ? JSON.parse(s) : null; } catch(e){ return null; }
+}
+var KEYS = Object.keys(DEF);
+function encode(){
+  var a = [];
+  for (var i=0;i<KEYS.length;i++) a.push(Math.round(P[KEYS[i]]*1000)/1000);
+  return a.join(',');
+}
+function decode(s){
+  var a = String(s).split(','), o = {};
+  if (a.length < KEYS.length) return null;
+  for (var i=0;i<KEYS.length;i++){
+    var v = parseFloat(a[i]); if (!isFinite(v)) return null; o[KEYS[i]] = v;
+  }
+  return o;
+}
+var hashT = 0;
+function saveHashSoon(){
+  clearTimeout(hashT);
+  hashT = setTimeout(function(){
+    try { history.replaceState(null,'','#h='+encode()); } catch(e){}
+    store('loftsman_auto', P);
+  }, 260);
+}
+function toast(msg){
+  var t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(function(){ t.classList.remove('on'); }, 1900);
+}
+function download(name, blob){
+  if (!blob || !blob.size){ toast('Export failed — nothing to write'); return; }
+  var url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 400);
+  toast('Saved ' + name + '  ·  ' + Math.max(1, Math.round(blob.size/1024)) + ' KB');
+}
+
+document.getElementById('bShare').onclick = function(){
+  var url = location.origin + location.pathname + '#h=' + encode();
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(
+      function(){ toast('Share link copied to the clipboard'); },
+      function(){ prompt('Copy this link', url); }
+    );
+  } else prompt('Copy this link', url);
+};
+
+document.getElementById('bPng').onclick = function(){
+  var off = document.createElement('canvas');
+  off.width = Math.round(VW*2); off.height = Math.round(VH*2);
+  var oc = off.getContext('2d');
+  var sctx = ctx, sw = dpr;
+  ctx = oc; dpr = 2;
+  render();
+  ctx = sctx; dpr = sw; dirty = true;
+  if (off.toBlob) off.toBlob(function(b){ download('loftsman-'+view+'.png', b); }, 'image/png');
+  else download('loftsman-'+view+'.png', dataURLtoBlob(off.toDataURL('image/png')));
+};
+function dataURLtoBlob(u){
+  var parts = u.split(','), bin = atob(parts[1]), arr = new Uint8Array(bin.length);
+  for (var i=0;i<bin.length;i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], {type:'image/png'});
+}
+
+function exportJSON(){
+  var out = { app:'Loftsman', version:1, params:{}, hydrostatics:{
+    displacement_t:+HS.disp.toFixed(3), volume_m3:+HS.V.toFixed(3),
+    Lwl_m:+HS.Lwl.toFixed(3), Bwl_m:+HS.Bwl.toFixed(3), T_m:+HS.T.toFixed(3),
+    Cb:+HS.Cb.toFixed(4), Cp:+HS.Cp.toFixed(4), Cm:+HS.Cm.toFixed(4), Cw:+HS.Cw.toFixed(4),
+    LCB_from_bow_m:+HS.LCB.toFixed(3), wetted_area_m2:+HS.S.toFixed(2),
+    KB_m:+HS.KB.toFixed(3), BM_m:+HS.BM.toFixed(3), GM_m:+HS.GM.toFixed(3),
+    TPC_t_per_cm:+HS.TPC.toFixed(4)
+  }};
+  for (var k in DEF) out.params[k] = P[k];
+  download('loftsman-design.json', new Blob([JSON.stringify(out,null,2)], {type:'application/json'}));
+}
+
+document.getElementById('bCsv').onclick = function(){
+  var sts = stationXs(), lev = wlLevels(), rows = [], i, j;
+  var head = ['station','x_m','keel_z_mm','deck_z_mm','deck_half_beam_mm'];
+  for (j=0;j<lev.length;j++) head.push('WL_'+Math.round(lev[j]*1000)+'mm');
+  rows.push(head.join(','));
+  for (i=0;i<sts.length;i++){
+    var x = sts[i], r = [i, (x*P.loa).toFixed(3),
+      Math.round(-depth(x)*1000), Math.round(deckH(x)*1000),
+      Math.round(halfB(x, deckH(x))*1000)];
+    for (j=0;j<lev.length;j++) r.push(Math.round(halfB(x, lev[j])*1000));
+    rows.push(r.join(','));
+  }
+  rows.push('');
+  rows.push('# Loftsman offsets table — half-breadths in millimetres, heights from the design waterline');
+  rows.push('# LWL '+P.loa.toFixed(2)+' m, beam '+P.beam.toFixed(2)+' m, draft '+HS.T.toFixed(2)+
+            ' m, displacement '+HS.disp.toFixed(2)+' t, Cb '+HS.Cb.toFixed(3));
+  download('loftsman-offsets.csv', new Blob([rows.join('\n')], {type:'text/csv'}));
+};
+
+document.getElementById('bSvg').onclick = function(){
+  var L = P.loa, D = HS.Dmax, Hd = HS.maxDeck, B = P.beam/2;
+  var W = 1240, H = 900, parts = [];
+  function esc(n){ return Math.round(n*100)/100; }
+  function mk(pts, map, attrs){
+    if (!pts.length) return '';
+    var d = '';
+    for (var i=0;i<pts.length;i++){
+      var p = map(pts[i][0], pts[i][1]);
+      d += (i?' L':'M') + esc(p[0]) + ' ' + esc(p[1]);
+    }
+    return '<path d="'+d+'" '+attrs+'/>';
+  }
+  /* profile block */
+  var s1 = Math.min((W-140)/L, 300/(D+Hd));
+  function m1(x,z){ return [70 + x*s1, 60 + (Hd - z)*s1]; }
+  parts.push('<text x="70" y="40" class="t">SHEER PLAN</text>');
+  parts.push(mk(profileCurve('deck'), m1, 'class="hull"'));
+  parts.push(mk(profileCurve('keel'), m1, 'class="hull"'));
+  var bu = buttockCurves(), i;
+  for (i=0;i<bu.length;i++) parts.push(mk(bu[i].pts, m1, 'class="but"'));
+  var sts = stationXs();
+  for (i=0;i<sts.length;i++){
+    var a = m1(sts[i]*L, Hd), b = m1(sts[i]*L, -D);
+    parts.push('<line x1="'+esc(a[0])+'" y1="'+esc(a[1])+'" x2="'+esc(b[0])+'" y2="'+esc(b[1])+'" class="grid"/>');
+  }
+  var w0 = m1(0, P.wl), w1 = m1(L, P.wl);
+  parts.push('<line x1="'+esc(w0[0])+'" y1="'+esc(w0[1])+'" x2="'+esc(w1[0])+'" y2="'+esc(w1[1])+'" class="wl"/>');
+  /* half-breadth block */
+  var yOff = 60 + (D+Hd)*s1 + 70;
+  var s2 = Math.min((W-140)/L, 210/Math.max(.001,B));
+  function m2(x,y){ return [70 + x*s2, yOff + (B - y)*s2]; }
+  parts.push('<text x="70" y="'+esc(yOff-18)+'" class="t">HALF-BREADTH PLAN</text>');
+  var lev = wlLevels();
+  for (i=0;i<lev.length;i++) parts.push(mk(wlCurve(lev[i]), m2, 'class="wlc"'));
+  parts.push(mk(deckEdgeCurve(), m2, 'class="hull"'));
+  var c0 = m2(0,0), c1 = m2(L,0);
+  parts.push('<line x1="'+esc(c0[0])+'" y1="'+esc(c0[1])+'" x2="'+esc(c1[0])+'" y2="'+esc(c1[1])+'" class="cl"/>');
+  /* body plan block */
+  var yOff2 = yOff + B*s2 + 80;
+  var s3 = Math.min(460/(2*B), (H-yOff2-70)/(D+Hd));
+  function m3(y,z){ return [W/2 + y*s3, yOff2 + (Hd - z)*s3]; }
+  parts.push('<text x="70" y="'+esc(yOff2-18)+'" class="t">BODY PLAN</text>');
+  for (i=0;i<sts.length;i++){
+    var sp = sectionPts(sts[i]), sgn = sts[i] <= P.xmax ? 1 : -1, mir = [];
+    for (var j=0;j<sp.length;j++) mir.push([sgn*sp[j][0], sp[j][1]]);
+    parts.push(mk(mir, m3, 'class="'+(sgn>0?'fwd':'aft')+'"'));
+  }
+  var k0 = m3(0, Hd), k1 = m3(0, -D);
+  parts.push('<line x1="'+esc(k0[0])+'" y1="'+esc(k0[1])+'" x2="'+esc(k1[0])+'" y2="'+esc(k1[1])+'" class="cl"/>');
+
+  var cap = 'LWL '+P.loa.toFixed(2)+' m   BEAM '+P.beam.toFixed(2)+' m   DRAFT '+HS.T.toFixed(2)+
+            ' m   DISP '+HS.disp.toFixed(2)+' t   Cb '+HS.Cb.toFixed(3)+'   Cp '+HS.Cp.toFixed(3)+
+            '   GM '+HS.GM.toFixed(2)+' m';
+  var svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'">'+
+    '<style>'+
+    'rect.bg{fill:#071020}'+
+    'path{fill:none;stroke-linejoin:round;stroke-linecap:round}'+
+    '.hull{stroke:#e8f1ff;stroke-width:2}'+
+    '.but{stroke:#ffb45c;stroke-width:1;opacity:.6}'+
+    '.wlc{stroke:#66e0a3;stroke-width:1;opacity:.65}'+
+    '.fwd{stroke:#7fd4ff;stroke-width:1.3}'+
+    '.aft{stroke:#ffb45c;stroke-width:1.3}'+
+    'line.grid{stroke:#2a4a70;stroke-width:1;opacity:.6}'+
+    'line.wl{stroke:#7fd4ff;stroke-width:1.4}'+
+    'line.cl{stroke:#e8f1ff;stroke-width:1;opacity:.5}'+
+    'text{font:12px system-ui;fill:#86a0bf}'+
+    'text.t{font:600 12px system-ui;fill:#ffb45c;letter-spacing:.14em}'+
+    '</style>'+
+    '<rect class="bg" width="'+W+'" height="'+H+'"/>'+
+    parts.join('')+
+    '<text x="70" y="'+(H-26)+'">'+cap+'</text>'+
+    '<text x="70" y="'+(H-10)+'">Loftsman — Hull Lines Studio</text>'+
+    '</svg>';
+  download('loftsman-lines-plan.svg', new Blob([svg], {type:'image/svg+xml'}));
+};
+
+/* ════════════════════════════════════════════════════
+   8 · BOOT
+   ════════════════════════════════════════════════════ */
+buildPanel();
+buildReadout();
+renorm();
+
+(function boot(){
+  var init = null;
+  var m = /[#&]h=([^&]+)/.exec(location.hash || '');
+  if (m) init = decode(decodeURIComponent(m[1]));
+  if (!init) init = read('loftsman_auto');
+  if (init) { for (var k in DEF) if (init[k] !== undefined && isFinite(init[k])) P[k] = +init[k]; }
+  P.stations = Math.max(7, Math.min(21, Math.round((P.stations-1)/2)*2+1));
+  P.wlines = Math.max(3, Math.min(10, Math.round(P.wlines)));
+})();
+
+renorm();
+resize();
+update(false);
+setHint();
+
+(function loop(){
+  if (view==='three' && cam.auto){ cam.yaw += 0.0042; dirty = true; }
+  if (dirty){ dirty = false; render(); }
+  requestAnimationFrame(loop);
+})();
+
+window.__loftsman = { P:P, hydro:hydro, HS:function(){ return HS; }, halfB:halfB, encode:encode };
+})();
+</script>
+</body>
+</html>
