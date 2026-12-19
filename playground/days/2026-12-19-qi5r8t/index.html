@@ -1,0 +1,1462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Cantus — Species Counterpoint Workbench</title>
+<meta name="description" content="Write first, second and fourth species counterpoint on a real staff, get Fux's rules checked live, let the solver compose a line, then export MIDI or WAV.">
+<style>
+  :root{
+    --bg:#070910; --panel:rgba(14,18,28,.82); --ink:#e9eef8; --dim:#8e9cb5; --faint:#5d6b84;
+    --line:rgba(255,255,255,.1); --line2:rgba(255,255,255,.055);
+    --ok:#34d399; --warn:#fbbf24; --err:#f87171; --cp:#7dd3fc; --cf:#c4b5fd;
+    --accent:#7dd3fc;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0; color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:
+      radial-gradient(1000px 640px at 82% -16%, #15203a 0%, transparent 62%),
+      radial-gradient(760px 520px at -8% 108%, #201a33 0%, transparent 58%), var(--bg);
+    display:flex; flex-direction:column; min-height:100dvh; overscroll-behavior:none;
+  }
+
+  /* ---------- top bar ---------- */
+  header{
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:11px 16px; border-bottom:1px solid var(--line); background:rgba(8,11,18,.7);
+    backdrop-filter:blur(16px); position:sticky; top:0; z-index:30;
+  }
+  .brand{display:flex; align-items:baseline; gap:9px; margin-right:auto}
+  .brand h1{margin:0; font-size:17px; letter-spacing:-.02em; font-weight:650}
+  .brand small{color:var(--faint); font-size:11.5px; letter-spacing:.04em}
+  .brand .dot{width:7px; height:7px; border-radius:50%; background:var(--accent); box-shadow:0 0 12px var(--accent); align-self:center}
+
+  .seg{display:inline-flex; background:rgba(255,255,255,.055); border:1px solid var(--line); border-radius:999px; padding:3px; gap:2px}
+  .seg button{
+    appearance:none; border:0; background:transparent; color:var(--dim); font:inherit; font-size:12.5px;
+    padding:6px 13px; border-radius:999px; cursor:pointer; transition:color .18s, background .18s; white-space:nowrap;
+  }
+  .seg button[aria-pressed="true"]{background:rgba(125,211,252,.16); color:#dff1ff; box-shadow:inset 0 0 0 1px rgba(125,211,252,.35)}
+
+  .transport{display:flex; align-items:center; gap:8px}
+  .btn{
+    appearance:none; font:inherit; font-size:12.5px; color:var(--ink); cursor:pointer;
+    background:rgba(255,255,255,.06); border:1px solid var(--line); border-radius:10px; padding:7px 12px;
+    transition:background .18s, border-color .18s, transform .12s; display:inline-flex; align-items:center; gap:7px;
+  }
+  .btn:hover{background:rgba(255,255,255,.11); border-color:rgba(255,255,255,.2)}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:linear-gradient(180deg,rgba(125,211,252,.28),rgba(125,211,252,.14)); border-color:rgba(125,211,252,.45)}
+  .btn.primary:hover{background:linear-gradient(180deg,rgba(125,211,252,.4),rgba(125,211,252,.2))}
+  .btn[aria-pressed="true"]{background:rgba(52,211,153,.2); border-color:rgba(52,211,153,.45); color:#d6ffee}
+  .btn svg{width:13px; height:13px; fill:currentColor; display:block}
+  .tempo{display:flex; align-items:center; gap:8px; font-size:11.5px; color:var(--dim)}
+  .tempo input{width:92px}
+  .tempo em{font-style:normal; color:var(--ink); font-variant-numeric:tabular-nums; min-width:46px; display:inline-block}
+
+  /* ---------- layout ---------- */
+  main{flex:1 1 auto; display:grid; grid-template-columns:minmax(0,1fr) 302px; gap:14px; padding:14px 16px 0; align-items:start}
+  .stage{display:flex; flex-direction:column; gap:12px; min-width:0}
+  .board{
+    border:1px solid var(--line); border-radius:16px; background:linear-gradient(180deg,#f7f5ef,#eceade);
+    box-shadow:0 26px 60px rgba(0,0,0,.5); overflow:hidden; position:relative;
+  }
+  .scroller{overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch}
+  canvas#score{display:block; touch-action:pan-x}
+  .boardbar{
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:9px 13px;
+    border-top:1px solid rgba(0,0,0,.09); background:rgba(255,255,255,.5); color:#3b4254; font-size:11.5px;
+  }
+  .boardbar .k{display:inline-flex; align-items:center; gap:6px}
+  .boardbar .sw{width:9px; height:9px; border-radius:3px; display:block}
+  .boardbar .grow{margin-left:auto; color:#6a7285}
+
+  .hint{font-size:12px; color:var(--faint); line-height:1.55; padding:0 2px}
+  .hint b{color:var(--dim); font-weight:600}
+
+  /* ---------- side ---------- */
+  aside{display:flex; flex-direction:column; gap:12px; min-width:0}
+  .card{border:1px solid var(--line); border-radius:14px; background:var(--panel); backdrop-filter:blur(14px); padding:13px 14px}
+  .card h2{margin:0 0 11px; font-size:10.5px; letter-spacing:.17em; text-transform:uppercase; color:var(--faint); font-weight:650}
+  .row{display:flex; align-items:center; gap:8px; margin-bottom:9px}
+  .row:last-child{margin-bottom:0}
+  .row label{font-size:12px; color:var(--dim); flex:0 0 58px}
+  select{
+    flex:1 1 auto; min-width:0; appearance:none; font:inherit; font-size:12.5px; color:var(--ink);
+    background:rgba(255,255,255,.07) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'><path d='M0 0h10L5 6z' fill='%238e9cb5'/></svg>") no-repeat right 10px center/9px 5px;
+    border:1px solid var(--line); border-radius:9px; padding:7px 28px 7px 10px; cursor:pointer;
+  }
+  select:focus-visible, .btn:focus-visible, button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
+  .verdict{display:flex; align-items:center; gap:9px; margin-bottom:10px; font-size:12.5px}
+  .verdict .pill{
+    font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:700; color:#07080d;
+    padding:4px 9px; border-radius:999px;
+  }
+  .issues{list-style:none; margin:0; padding:0; max-height:244px; overflow-y:auto; display:flex; flex-direction:column; gap:6px}
+  .issues li{
+    display:flex; gap:9px; align-items:flex-start; font-size:12px; line-height:1.45; color:var(--dim);
+    border:1px solid var(--line2); border-radius:9px; padding:7px 9px; background:rgba(255,255,255,.03);
+    cursor:pointer; transition:background .16s, border-color .16s;
+  }
+  .issues li:hover{background:rgba(255,255,255,.07); border-color:var(--line)}
+  .issues li .bar{flex:0 0 3px; align-self:stretch; border-radius:2px; min-height:16px}
+  .issues li b{display:block; color:var(--ink); font-weight:600; font-size:12px; margin-bottom:1px}
+  .issues li .m{font-variant-numeric:tabular-nums; color:var(--faint); font-size:11px}
+  .empty{font-size:12px; color:var(--faint); line-height:1.5}
+
+  .chips{display:flex; flex-wrap:wrap; gap:6px}
+  .chip{
+    display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:var(--dim);
+    border:1px solid var(--line); border-radius:999px; padding:5px 6px 5px 11px; background:rgba(255,255,255,.04);
+  }
+  .chip button{appearance:none; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; padding:0}
+  .chip .ld{color:var(--ink); cursor:pointer; background:transparent; border:0; font:inherit; padding:0}
+  .chip .ld:hover{color:var(--accent)}
+  .chip .rm{width:16px; height:16px; border-radius:50%; display:grid; place-items:center; font-size:12px; line-height:1; color:var(--faint)}
+  .chip .rm:hover{background:rgba(248,113,113,.18); color:#ffd4d4}
+
+  /* ---------- footer toolbar ---------- */
+  footer{
+    position:sticky; bottom:0; z-index:25; margin-top:14px; padding:11px 16px calc(11px + env(safe-area-inset-bottom));
+    display:flex; gap:9px; flex-wrap:wrap; align-items:center;
+    border-top:1px solid var(--line); background:rgba(8,11,18,.78); backdrop-filter:blur(16px);
+  }
+  footer .grow{margin-left:auto; font-size:11.5px; color:var(--faint)}
+
+  .primer{display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; margin-top:2px}
+  .pcard{border:1px solid var(--line2); border-radius:12px; padding:11px 13px; background:rgba(255,255,255,.028)}
+  .pcard h3{margin:0 0 5px; font-size:10px; letter-spacing:.16em; text-transform:uppercase; color:var(--faint); font-weight:650}
+  .pcard p{margin:0; font-size:12.2px; line-height:1.55; color:var(--dim)}
+  .pcard b{color:var(--ink); font-weight:600}
+
+  #toast{
+    position:fixed; left:50%; bottom:84px; transform:translate(-50%,16px); z-index:60;
+    background:rgba(10,14,22,.94); border:1px solid var(--line); color:var(--ink); font-size:12.5px;
+    padding:9px 15px; border-radius:999px; box-shadow:0 18px 40px rgba(0,0,0,.55);
+    opacity:0; pointer-events:none; transition:opacity .22s, transform .22s;
+  }
+  #toast.on{opacity:1; transform:translate(-50%,0)}
+
+  @media (max-width:900px){
+    main{grid-template-columns:minmax(0,1fr); padding:12px 12px 0}
+    aside{order:2}
+    .brand small{display:none}
+    header{gap:10px; padding:10px 12px}
+    .tempo input{width:70px}
+    .issues{max-height:190px}
+  }
+  @media (max-width:520px){
+    .seg button{padding:6px 10px; font-size:12px}
+    footer{gap:7px}
+    .btn{padding:7px 10px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span><h1>Cantus</h1><small>species counterpoint workbench</small></div>
+
+  <div class="seg" id="speciesSeg" role="group" aria-label="Species">
+    <button type="button" data-sp="1" aria-pressed="true">1st species</button>
+    <button type="button" data-sp="2" aria-pressed="false">2nd species</button>
+    <button type="button" data-sp="4" aria-pressed="false">4th species</button>
+  </div>
+
+  <div class="transport">
+    <button class="btn primary" id="playBtn" type="button" aria-label="Play">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg><span>Play</span>
+    </button>
+    <button class="btn" id="loopBtn" type="button" aria-pressed="false" title="Loop playback">Loop</button>
+    <span class="tempo"><input id="tempo" type="range" min="48" max="152" step="2" value="84" aria-label="Tempo"><em id="tempoOut">84 bpm</em></span>
+  </div>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="board">
+      <div class="scroller" id="scroller"><canvas id="score"></canvas></div>
+      <div class="boardbar">
+        <span class="k"><i class="sw" style="background:#2d6ea8"></i>counterpoint</span>
+        <span class="k"><i class="sw" style="background:#6b4fa8"></i>cantus firmus</span>
+        <span class="k"><i class="sw" style="background:#c2410c"></i>rule flag</span>
+        <span class="grow" id="statusLine">tap the upper staff to write a note</span>
+      </div>
+    </div>
+    <p class="hint">
+      <b>Write:</b> tap or drag on the upper staff — drag up/down to change pitch, and it sounds as you move.
+      <b>Edit the cantus:</b> switch the target below, or tap the lower staff.
+      <b>Keys:</b> ←/→ select · ↑/↓ transpose · ⌫ erase · space play.
+    </p>
+
+    <div class="primer">
+      <div class="pcard"><h3 id="pSpeciesTitle">First species</h3><p id="pSpecies"></p></div>
+      <div class="pcard"><h3>The cadence</h3><p id="pCadence"></p></div>
+      <div class="pcard"><h3>Checked live</h3><p>Consonance on every strong beat, parallel and direct fifths and octaves,
+        leaps wider than a third recovered by step, a single climax, and a stepwise close on the final.</p></div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Setup</h2>
+      <div class="row"><label for="modeSel">Mode</label>
+        <select id="modeSel">
+          <option value="dorian">Dorian · final D</option>
+          <option value="phrygian">Phrygian · final E</option>
+          <option value="lydian">Lydian · final F</option>
+          <option value="mixolydian">Mixolydian · final G</option>
+          <option value="aeolian">Aeolian · final A</option>
+          <option value="ionian">Ionian · final C</option>
+        </select>
+      </div>
+      <div class="row"><label for="cfSel">Cantus</label>
+        <select id="cfSel"></select>
+      </div>
+      <div class="row"><label for="targetSel">Target</label>
+        <select id="targetSel">
+          <option value="cp">Counterpoint (upper)</option>
+          <option value="cf">Cantus firmus (lower)</option>
+        </select>
+      </div>
+      <div class="row" style="gap:7px">
+        <button class="btn primary" id="solveBtn" type="button" style="flex:1 1 auto; justify-content:center">Auto-compose</button>
+        <button class="btn" id="clearBtn" type="button">Clear</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Rule check</h2>
+      <div class="verdict"><span class="pill" id="verdictPill">—</span><span id="verdictText">write a line to begin</span></div>
+      <ul class="issues" id="issues"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Library</h2>
+      <div class="row" style="gap:7px; margin-bottom:10px">
+        <button class="btn" id="saveBtn" type="button" style="flex:1 1 auto; justify-content:center">Save this piece</button>
+      </div>
+      <div class="chips" id="library"></div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <button class="btn" id="midiBtn" type="button">Export MIDI</button>
+  <button class="btn" id="wavBtn" type="button">Export WAV</button>
+  <button class="btn" id="shareBtn" type="button">Copy share link</button>
+  <span class="grow" id="footNote">Day 191 · everything runs offline in this one file</span>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+"use strict";
+
+/* ============================================================
+   1. PITCH MODEL  — diatonic indices, 0 = middle C (MIDI 60)
+   ============================================================ */
+const PC = [0,2,4,5,7,9,11];           // semitones of C D E F G A B
+const LETTERS = "CDEFGAB";
+const mod7 = d => ((d % 7) + 7) % 7;
+const oct  = d => Math.floor(d / 7);
+const midiOf = (d, sharp) => 60 + 12*oct(d) + PC[mod7(d)] + (sharp ? 1 : 0);
+const nameOf = (d, sharp) => LETTERS[mod7(d)] + (sharp ? "\u266F" : "") + (4 + oct(d));
+
+/* modes: final = scale letter index (C=0 … B=6); cfFinal = diatonic index of the
+   cantus' last note; ficta = does the cadence raise the 7th degree? */
+const MODES = {
+  dorian:     { final:1, cfFinal:-6,  ficta:true,  label:"Dorian",
+                cadence:"<b>C\u266F \u2192 D</b> in the upper voice. Dorian's seventh is a whole tone away, so the singer sharpened it by eye \u2014 musica ficta, written here as an accidental." },
+  phrygian:   { final:2, cfFinal:-5,  ficta:false, label:"Phrygian",
+                cadence:"<b>F \u2192 E</b> falling in the cantus against <b>D \u2192 E</b> rising above. The half step is already in the mode, so nothing is raised." },
+  lydian:     { final:3, cfFinal:-4,  ficta:false, label:"Lydian",
+                cadence:"<b>E \u2192 F</b>, a semitone the mode already owns. The thing to watch in Lydian is the bare B against F." },
+  mixolydian: { final:4, cfFinal:-3,  ficta:true,  label:"Mixolydian",
+                cadence:"<b>F\u266F \u2192 G</b>. The mode's natural F sits a whole tone below the final, so the cadence borrows a sharp." },
+  aeolian:    { final:5, cfFinal:-2,  ficta:true,  label:"Aeolian",
+                cadence:"<b>G\u266F \u2192 A</b>. Raising the seventh turns the last two bars major \u2014 the move that eventually became the minor key." },
+  ionian:     { final:0, cfFinal:-7,  ficta:false, label:"Ionian",
+                cadence:"<b>B \u2192 C</b>. Ionian already has its leading tone, which is most of the reason it outlived the other modes." }
+};
+
+/* classic cantus firmi, written as diatonic indices (C4 = 0) */
+const CANTI = {
+  dorian: [
+    { name:"Fux · D Dorian",   notes:[-6,-4,-5,-6,-3,-4,-2,-3,-4,-5,-6] },
+    { name:"Arch · D Dorian",  notes:[-6,-5,-3,-4,-2,-1,-2,-4,-5,-6] },
+    { name:"Short · D Dorian", notes:[-6,-3,-4,-2,-3,-5,-5,-6] }
+  ],
+  phrygian: [
+    { name:"Fux · E Phrygian", notes:[-5,-4,-6,-5,-3,-2,-3,-4,-5] },
+    { name:"Rising · E Phrygian", notes:[-5,-3,-4,-2,-1,-2,-4,-5] }
+  ],
+  lydian: [
+    { name:"Fux · F Lydian",   notes:[-4,-2,-3,-1,-2,0,-1,-2,-3,-4] },
+    { name:"Plain · F Lydian", notes:[-4,-3,-1,-2,0,-2,-3,-4] }
+  ],
+  mixolydian: [
+    { name:"Fux · G Mixolydian", notes:[-3,-2,-4,-3,0,-1,0,-2,-3] },
+    { name:"Wide · G Mixolydian", notes:[-3,-1,-2,0,1,0,-2,-3] }
+  ],
+  aeolian: [
+    { name:"Fux · A Aeolian",  notes:[-2,-1,0,2,1,0,-1,-3,-2] },
+    { name:"Climb · A Aeolian",notes:[-2,0,-1,1,0,2,1,0,-1,-2] }
+  ],
+  ionian: [
+    { name:"Fux · C Ionian",   notes:[-7,-5,-4,-3,-5,-2,-3,-5,-4,-6,-7] },
+    { name:"Short · C Ionian", notes:[-7,-4,-5,-3,-2,-3,-6,-7] }
+  ]
+};
+
+/* ============================================================
+   2. STATE
+   ============================================================ */
+const SP = { 1:{ perMeasure:1 }, 2:{ perMeasure:2 }, 4:{ perMeasure:2 } };
+
+const state = {
+  species: 1,
+  mode: "dorian",
+  cfIndex: 0,
+  cf: CANTI.dorian[0].notes.slice(),
+  cp: [],                 // length = measures * perMeasure ; null = empty / rest
+  tempo: 84,
+  target: "cp",
+  sel: 0,
+  loop: false
+};
+
+const measures = () => state.cf.length;
+const slots    = () => measures() * SP[state.species].perMeasure;
+const per      = () => SP[state.species].perMeasure;
+
+/* slot roles.  species 1: every slot is a whole note.
+   species 2 & 4: slot 0 is a half rest, the final measure is one whole note,
+   and in 4th species every downbeat is tied from the previous upbeat.      */
+function slotRole(i){
+  const p = per(), m = Math.floor(i/p), beat = i % p;
+  if (p === 1) return "whole";
+  if (m === measures() - 1) return beat === 0 ? "whole" : "void";
+  if (i === 0) return "rest";
+  return "half";
+}
+const isSounding = i => { const r = slotRole(i); return r === "whole" || r === "half"; };
+/* a downbeat that holds the note before it over the barline */
+const isTie = i => state.species === 4 && i > 0 && isDownbeat(i) &&
+                   slotRole(i) === "half" && state.cp[i] != null && state.cp[i] === state.cp[i-1];
+/* the slots the writer actually picks (ties follow their upbeat) */
+function freeSlots(){
+  const out = [];
+  for (let i=0;i<slots();i++){
+    const r = slotRole(i);
+    if (r === "rest" || r === "void") continue;
+    out.push(i);
+  }
+  return out;
+}
+const isFree = i => freeSlots().includes(i);
+const isDownbeat = i => (i % per()) === 0;
+
+function cfAt(i){ return state.cf[Math.floor(i/per())]; }
+
+/* ficta: the raised 7th at the cadence.  Applies to the penultimate
+   counterpoint note when it is the subtonic resolving up to the final. */
+function cpSharp(i){
+  const md = MODES[state.mode];
+  if (!md.ficta) return false;
+  const last = lastSoundingSlot();
+  if (i >= last) return false;
+  const v = state.cp[i], fin = state.cp[last];
+  if (v == null || fin == null) return false;
+  if (mod7(v) !== mod7(md.final + 6)) return false;      // subtonic
+  return fin - v === 1;                                  // rises a step to the final
+}
+function cfSharp(i){
+  const md = MODES[state.mode];
+  if (!md.ficta) return false;
+  if (i !== measures() - 2) return false;
+  const v = state.cf[i], fin = state.cf[measures()-1];
+  return v != null && mod7(v) === mod7(md.final + 6) && fin - v === 1;
+}
+function lastSoundingSlot(){
+  for (let i = slots()-1; i >= 0; i--) if (isSounding(i)) return i;
+  return 0;
+}
+
+function resizeCp(){
+  const n = slots(), next = new Array(n).fill(null);
+  for (let i=0;i<Math.min(n, state.cp.length);i++) next[i] = state.cp[i];
+  state.cp = next;
+  syncTies();
+  if (state.sel >= n) state.sel = n - 1;
+}
+function syncTies(){ /* ties are implied by two equal neighbours — nothing to sync */ }
+
+/* ============================================================
+   3. INTERVALS
+   ============================================================ */
+/* generic size (0 = unison, 2 = third …) and quality by semitones */
+function iv(cp, cf){ return cp - cf; }
+function consonant(cpD, cfD, cpS, cfS){
+  const g = mod7(cpD - cfD);
+  if (g === 1 || g === 3 || g === 6) return false;                 // 2nd, 4th, 7th
+  const semis = Math.abs(midiOf(cpD,cpS) - midiOf(cfD,cfS)) % 12;
+  if (g === 4 && semis !== 7) return false;                        // diminished 5th
+  if (g === 2 && semis !== 3 && semis !== 4) return false;
+  if (g === 5 && semis !== 8 && semis !== 9) return false;
+  if (g === 0 && semis !== 0) return false;
+  return true;
+}
+const isPerfect = (cpD, cfD) => { const g = mod7(cpD-cfD); return g === 0 || g === 4; };
+function ivName(cpD, cfD){
+  const d = cpD - cfD, g = mod7(d), n = g + 1;
+  return String(d >= 7 ? n + 7 * oct(d) : n);
+}
+function ord(num){
+  const n = Number(num), t = n % 100;
+  if (t >= 11 && t <= 13) return n + "th";
+  return n + (["th","st","nd","rd"][n % 10] || "th");
+}
+const ivOrd = (cpD, cfD) => ord(ivName(cpD, cfD));
+/* melodic step size in semitones, used to spot tritone leaps */
+const semiLeap = (a, b, sa, sb) => Math.abs(midiOf(b, sb) - midiOf(a, sa));
+
+/* ============================================================
+   4. RULE CHECK  — returns issues keyed to slots
+   ============================================================ */
+function analyze(){
+  const issues = [], n = slots(), last = lastSoundingSlot();
+  const add = (slot, sev, title, msg) => issues.push({ slot, sev, title, msg });
+  const sound = [];
+  for (let i=0;i<n;i++) if (isSounding(i) && state.cp[i] != null) sound.push(i);
+  if (!sound.length) return { issues, complete:false };
+  const complete = freeSlots().every(i => state.cp[i] != null);
+
+  /* --- vertical --- */
+  for (const i of sound){
+    const cp = state.cp[i], cf = cfAt(i), cps = cpSharp(i), cfs = cfSharp(Math.floor(i/per()));
+    const d = cp - cf, role = slotRole(i);
+    if (d < 0)      add(i, "err", "Voices crossed", "The counterpoint dips below the cantus at bar " + (Math.floor(i/per())+1) + ".");
+    else if (d === 0 && i !== last && i !== sound[0]) add(i, "warn", "Unison inside the line", "Unisons belong at the start and the close, not in the middle.");
+    if (d > 11)     add(i, "warn", "Voices too far apart", "A " + ivOrd(cp, cf) + " opens a hole between the parts — keep inside a 12th.");
+
+    const cons = consonant(cp, cf, cps, cfs);
+    if (!cons){
+      if (role === "half" && state.species === 2 && !isDownbeat(i)){
+        const prev = state.cp[i-1], nxt = state.cp[i+1];
+        const passing = prev != null && nxt != null && Math.abs(cp-prev) === 1 && nxt - cp === cp - prev;
+        if (!passing) add(i, "err", "Unprepared dissonance", "A " + ivOrd(cp,cf) + " on a weak beat is only allowed as a passing note.");
+      } else if (state.species === 4 && isTie(i)){
+        const res = state.cp[i+1];
+        if (res == null || cp - res !== 1) add(i, "err", "Suspension never resolves", "A tied dissonance has to fall one step onto the weak half of bar " + (Math.floor(i/per())+1) + ".");
+        else if (!consonant(res, cfAt(i+1), cpSharp(i+1), cfSharp(Math.floor((i+1)/per())))) add(i+1, "err", "Resolution is dissonant", "The note the suspension falls to must itself be consonant.");
+      } else if (state.species === 4 && role === "half"){
+        add(i, "err", isDownbeat(i) ? "Untied downbeat is dissonant" : "Dissonant weak beat",
+            isDownbeat(i) ? "Breaking the chain of ties is allowed, but the fresh note has to be consonant."
+                          : "In fourth species the weak half carries the consonance that gets tied over.");
+      } else {
+        add(i, "err", "Dissonance on a downbeat", "Bar " + (Math.floor(i/per())+1) + " sounds a " + ivOrd(cp,cf) + " against the cantus.");
+      }
+    }
+  }
+
+  /* --- parallels & direct motion between consecutive sounding notes --- */
+  for (let k=1;k<sound.length;k++){
+    const a = sound[k-1], b = sound[k];
+    if (isTie(b)) continue;                            // nothing moves across a tie
+    const cpA = state.cp[a], cpB = state.cp[b], cfA = cfAt(a), cfB = cfAt(b);
+    if (cpA === cpB && cfA === cfB) continue;
+    const gA = mod7(cpA-cfA), gB = mod7(cpB-cfB);
+    const cpMove = Math.sign(cpB-cpA), cfMove = Math.sign(cfB-cfA);
+    if (isPerfect(cpB,cfB) && gA === gB && cpMove !== 0 && cpMove === cfMove){
+      add(b, "err", gB === 0 ? "Parallel octaves" : "Parallel fifths",
+          "Bars " + (Math.floor(a/per())+1) + "\u2013" + (Math.floor(b/per())+1) + " slide in parallel " + (gB===0?"octaves":"fifths") + ".");
+    } else if (isPerfect(cpB,cfB) && cpMove === cfMove && cpMove !== 0 && Math.abs(cpB-cpA) > 1){
+      add(b, "warn", "Direct " + (mod7(cpB-cfB)===0?"octave":"fifth"),
+          "Both voices leap the same way into a perfect interval; let the upper part arrive by step.");
+    }
+    if (cpA === cpB) add(b, "warn", "Repeated note", "Repeating a pitch stalls the line at bar " + (Math.floor(b/per())+1) + ".");
+  }
+
+  /* --- perfect intervals on successive downbeats (2nd species) --- */
+  if (state.species === 2){
+    const downs = sound.filter(isDownbeat);
+    for (let k=1;k<downs.length;k++){
+      const a = downs[k-1], b = downs[k];
+      const gA = mod7(state.cp[a]-cfAt(a)), gB = mod7(state.cp[b]-cfAt(b));
+      if (gA === gB && isPerfect(state.cp[b], cfAt(b)) && state.cp[a] !== state.cp[b])
+        add(b, "warn", (gB === 0 ? "Octaves" : "Fifths") + " across the bar",
+            "Bars " + (Math.floor(a/per())+1) + "\u2013" + (Math.floor(b/per())+1) +
+            " both land on a perfect " + (gB === 0 ? "octave" : "fifth") + "; only the weak beat hides it.");
+    }
+  }
+
+  /* --- melody of the counterpoint --- */
+  for (let k=1;k<sound.length;k++){
+    const a = sound[k-1], b = sound[k];
+    if (isTie(b)) continue;
+    const step = state.cp[b] - state.cp[a], abs = Math.abs(step);
+    if (abs > 7) add(b, "err", "Leap past an octave", "The line jumps a " + ord(abs+1) + " — nothing wider than an octave.");
+    else if (abs === 6) add(b, "err", "Leap of a seventh", "Sevenths are unsingable; fill the gap or invert it.");
+    else if (abs === 3 && semiLeap(state.cp[a], state.cp[b], cpSharp(a), cpSharp(b)) === 6)
+      add(b, "err", "Tritone leap", "B\u2013F bare is the diabolus; approach it by step or avoid it.");
+    if (abs >= 3 && k+1 < sound.length){
+      const c = sound[k+1], after = state.cp[c] - state.cp[b];
+      if (Math.sign(after) === Math.sign(step) && Math.abs(after) > 1)
+        add(c, "warn", "Leap not recovered", "After a leap of a " + ord(abs+1) + " the line should turn back by step.");
+    }
+  }
+
+  /* --- opening, cadence, shape --- */
+  const first = sound[0];
+  if (state.cp[first] != null && !isPerfect(state.cp[first], cfAt(first)))
+    add(first, "err", "Opening is not perfect", "Begin on a unison, fifth or octave — you have a " + ivOrd(state.cp[first], cfAt(first)) + ".");
+  if (complete){
+    const fin = state.cp[last];
+    if (!isPerfect(fin, cfAt(last)) || mod7(fin - state.cf[measures()-1]) !== 0)
+      add(last, "err", "Close is not the final", "The piece has to end on a unison or octave over the cantus' final.");
+    const pen = sound[sound.length-2];
+    if (pen != null && state.cp[pen] != null){
+      const approach = fin - state.cp[pen];
+      if (Math.abs(approach) !== 1) add(pen, "err", "Cadence leaps", "Step into the final — the penultimate note must be a second away.");
+      else if (MODES[state.mode].ficta && approach !== 1 && mod7(state.cp[pen]) !== mod7(MODES[state.mode].final + 1))
+        add(pen, "warn", "Weak cadence", "A rising raised seventh makes the strongest close in this mode.");
+    }
+    const vals = sound.filter(i => !isTie(i)).map(i => state.cp[i]);
+    const top = Math.max(...vals);
+    const voiced = sound.filter(i => !isTie(i));
+    if (vals.filter(v => v === top).length > 1) add(voiced[vals.indexOf(top)], "warn", "Climax repeated", "Touch the highest note once so the arch has a peak.");
+    if (top - Math.min(...vals) > 10) add(voiced[vals.indexOf(top)], "warn", "Range too wide", "Keep the whole line inside a tenth.");
+    let leaps = 0;
+    for (let k=1;k<vals.length;k++) if (Math.abs(vals[k]-vals[k-1]) > 1) leaps++;
+    if (leaps > vals.length * 0.5) add(voiced[1] != null ? voiced[1] : sound[0], "warn", "Too many leaps", "More than half the motions are leaps; counterpoint wants mostly steps.");
+  }
+
+  issues.sort((a,b) => a.slot - b.slot || (a.sev === "err" ? -1 : 1));
+  return { issues, complete };
+}
+
+/* ============================================================
+   5. SOLVER  — depth-first search with the hard rules as pruning
+   ============================================================ */
+function hardLocal(i, val){
+  const cf = cfAt(i), role = slotRole(i);
+  if (val - cf < 0) return false;
+  if (val - cf > 11) return false;
+  if (val - cf === 0 && i !== lastSoundingSlot() && i !== firstSoundingSlot()) return false;
+  const cons = consonant(val, cf, false, false);
+  const tieHere = state.species === 4 && isDownbeat(i) && i > 0 && state.cp[i-1] === val;
+  if (role === "whole" && !cons) return false;
+  if (state.species === 4 && !cons && !tieHere) return false;   /* only a tie may be dissonant */
+  if (state.species === 2 && isDownbeat(i) && !cons) return false;
+
+  const prevIdx = prevSounding(i);
+  if (tieHere) return true;                                      /* held over: no motion to judge */
+  if (prevIdx >= 0 && state.cp[prevIdx] != null){
+    const prev = state.cp[prevIdx], step = val - prev, abs = Math.abs(step);
+    if (abs > 7 || abs === 6) return false;
+    if (abs === 3 && semiLeap(prev, val, false, false) === 6) return false;
+    if (abs === 0) return false;
+    const cfPrev = cfAt(prevIdx);
+    if (isPerfect(val, cf) && mod7(prev-cfPrev) === mod7(val-cf) && Math.sign(step) === Math.sign(cf-cfPrev) && step !== 0) return false;
+    if (isPerfect(val, cf) && Math.sign(step) === Math.sign(cf-cfPrev) && abs > 1 && step !== 0) return false;
+    const before = prevSounding(prevIdx);
+    if (before >= 0 && state.cp[before] != null){
+      const prevStep = prev - state.cp[before];
+      if (Math.abs(prevStep) >= 3 && Math.sign(step) === Math.sign(prevStep) && abs > 1) return false;
+    }
+  } else if (i === firstSoundingSlot()){
+    if (!isPerfect(val, cf)) return false;
+  }
+
+  /* passing-note rule for second species weak beats */
+  if (role === "half" && state.species === 2 && !isDownbeat(i) && !cons){
+    const prev = state.cp[i-1];
+    if (prev == null || Math.abs(val - prev) !== 1) return false;
+  }
+  /* a dissonant weak beat behind us has to keep going the same way */
+  if (state.species === 2 && isDownbeat(i) && i > 0){
+    const w = state.cp[i-1], before = state.cp[i-2];
+    if (w != null && before != null && !consonant(w, cfAt(i-1), false, false)){
+      if (val - w !== w - before) return false;
+    }
+  }
+  /* a dissonant tie has to fall one step onto this note */
+  if (state.species === 4 && !isDownbeat(i) && i >= 2){
+    const tie = state.cp[i-1];
+    if (tie != null && tie === state.cp[i-2] && !consonant(tie, cfAt(i-1), false, false) && tie - val !== 1) return false;
+  }
+  return true;
+}
+function firstSoundingSlot(){ for (let i=0;i<slots();i++) if (isSounding(i)) return i; return 0; }
+function prevSounding(i){ for (let k=i-1;k>=0;k--) if (isSounding(k) && slotRole(k) !== "rest") return k; return -1; }
+
+function solve(){
+  const last = lastSoundingSlot();
+  const finalDia = state.cf[measures()-1];
+  const lo = finalDia, hi = finalDia + 11;
+  const pool = [];
+  for (let d = lo; d <= hi; d++) pool.push(d);
+
+  const saved = state.cp.slice();
+  const fin = finalDia + 7 <= hi ? finalDia + 7 : finalDia;   /* close on the octave */
+  const fill = freeSlots().filter(i => i !== last);
+  const best = { cp:null, warns:Infinity };
+  let steps = 0, hitCap = false;
+
+  /* is the step from the penultimate note into the final clean? */
+  function cadenceOk(i, v){
+    if (Math.abs(fin - v) !== 1) return false;
+    const cfPen = cfAt(i), cfFin = cfAt(last);
+    const up = Math.sign(fin - v), cfUp = Math.sign(cfFin - cfPen);
+    if (up === cfUp && up !== 0 && mod7(v - cfPen) === mod7(fin - cfFin)) return false;
+    return true;
+  }
+
+  function place(k){
+    if (steps++ > 260000){ hitCap = true; return false; }
+    if (k >= fill.length) return finish();
+    const i = fill[k], penult = k === fill.length - 1;
+    const prevIdx = prevSounding(i), prev = prevIdx >= 0 ? state.cp[prevIdx] : null;
+
+    let cands = pool.slice();
+    if (penult) cands = cands.filter(v => cadenceOk(i, v));
+    const wantTie = state.species === 4 && isDownbeat(i) && prev != null;
+    cands = cands.map(v => ({
+        v,
+        r: Math.random()
+           + (wantTie && v === prev ? -1.4 : 0)
+           + (!wantTie && prev != null && Math.abs(v - prev) === 1 ? -0.6 : 0)
+           + (penult && MODES[state.mode].ficta && v === fin - 1 ? -0.5 : 0)
+      }))
+      .sort((a,b) => a.r - b.r).map(o => o.v);
+
+    for (const v of cands){
+      if (!hardLocal(i, v)) continue;
+      state.cp[i] = v;
+      if (place(k+1)) return true;
+      state.cp[i] = null;
+    }
+    return false;
+  }
+  function finish(){
+    syncTies();
+    const { issues } = analyze();
+    if (issues.some(x => x.sev === "err")) return false;
+    if (issues.length < best.warns){ best.cp = state.cp.slice(); best.warns = issues.length; }
+    return best.warns === 0;
+  }
+
+  /* retry with fresh randomness while the search keeps running out of budget;
+     an exhausted search has seen everything, so there is nothing left to try */
+  const began = performance.now();
+  while (best.warns > 0){
+    state.cp = new Array(slots()).fill(null);
+    state.cp[last] = fin;
+    steps = 0; hitCap = false;
+    place(0);
+    if (!hitCap) break;
+    if (performance.now() - began > 4500) break;
+  }
+  if (best.cp){ state.cp = best.cp; return { ok:true, warns:best.warns }; }
+  state.cp = saved;
+  return { ok:false };
+}
+
+/* ============================================================
+   6. RENDERING
+   ============================================================ */
+const cvs = document.getElementById("score");
+const ctx = cvs.getContext("2d");
+const scroller = document.getElementById("scroller");
+const INK = "#2b3040", INK_SOFT = "#7b8294", COL_CP = "#2d6ea8", COL_CF = "#6b4fa8", COL_FLAG = "#c2410c";
+
+const geom = { L:11, padTop:34, gap:46, leftPad:54, rightPad:18, mw:96, topU:34, topL:124, h:198, w:600 };
+
+function layout(){
+  const L = window.innerWidth < 520 ? 10 : 11;
+  const g = geom;
+  g.L = L; g.padTop = 34; g.gap = 54;
+  g.topU = g.padTop; g.topL = g.topU + 4*L + g.gap; g.h = g.topL + 4*L + 30;
+  const avail = Math.max(240, scroller.clientWidth - g.leftPad - g.rightPad);
+  const n = measures();
+  g.mw = Math.min(136, Math.max(per() === 1 ? 74 : 94, avail / n));
+  g.w = Math.max(scroller.clientWidth, g.leftPad + n*g.mw + g.rightPad);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cvs.width = Math.round(g.w * dpr); cvs.height = Math.round(g.h * dpr);
+  cvs.style.width = g.w + "px"; cvs.style.height = g.h + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+const yU = d => geom.topU + 4*geom.L - (d - 2) * (geom.L/2);
+const yL = d => geom.topL + 4*geom.L - (d + 10) * (geom.L/2);
+const yOf = (d, voice) => voice === "cp" ? yU(d) : yL(d);
+function slotX(i){
+  const m = Math.floor(i/per()), beat = i % per();
+  const x0 = geom.leftPad + m*geom.mw;
+  return per() === 1 ? x0 + geom.mw/2 : x0 + geom.mw*(beat === 0 ? 0.3 : 0.72);
+}
+
+function drawStaff(top){
+  ctx.strokeStyle = "rgba(43,48,64,.55)"; ctx.lineWidth = 1;
+  for (let k=0;k<5;k++){
+    const y = Math.round(top + k*geom.L) + .5;
+    ctx.beginPath(); ctx.moveTo(geom.leftPad - 34, y); ctx.lineTo(geom.w - geom.rightPad, y); ctx.stroke();
+  }
+}
+function drawTreble(cx, yg, L){
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = L*0.20; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  /* stem, falling through the loop into the tail hook */
+  ctx.beginPath();
+  ctx.moveTo(cx + 0.18*L, yg - 3.30*L);
+  ctx.bezierCurveTo(cx + 0.32*L, yg - 1.20*L, cx + 0.10*L, yg + 0.60*L, cx + 0.02*L, yg + 2.15*L);
+  ctx.bezierCurveTo(cx - 0.02*L, yg + 2.98*L, cx - 0.74*L, yg + 3.00*L, cx - 0.82*L, yg + 2.32*L);
+  ctx.stroke();
+  /* upper hook, belly and inner curl around the G line */
+  ctx.beginPath();
+  ctx.moveTo(cx + 0.18*L, yg - 3.30*L);
+  ctx.bezierCurveTo(cx - 0.42*L, yg - 3.40*L, cx - 1.12*L, yg - 2.55*L, cx - 1.00*L, yg - 1.70*L);
+  ctx.bezierCurveTo(cx - 0.90*L, yg - 0.95*L, cx - 0.20*L, yg - 0.60*L, cx + 0.46*L, yg - 0.20*L);
+  ctx.bezierCurveTo(cx + 1.34*L, yg + 0.34*L, cx + 1.20*L, yg + 1.70*L, cx + 0.02*L, yg + 1.66*L);
+  ctx.bezierCurveTo(cx - 0.92*L, yg + 1.62*L, cx - 1.05*L, yg + 0.42*L, cx - 0.10*L, yg + 0.16*L);
+  ctx.stroke();
+  ctx.restore();
+}
+function drawBass(cx, yf, L){
+  ctx.save(); ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineWidth = L*0.30; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx - 0.15*L, yf - 0.55*L);
+  ctx.bezierCurveTo(cx + 0.30*L, yf - 1.55*L, cx + 1.55*L, yf - 0.60*L, cx + 1.05*L, yf + 0.95*L);
+  ctx.bezierCurveTo(cx + 0.70*L, yf + 2.05*L, cx - 0.20*L, yf + 2.35*L, cx - 0.75*L, yf + 2.55*L);
+  ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx - 0.12*L, yf - 0.62*L, L*0.26, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + 1.75*L, yf - 0.52*L, L*0.17, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + 1.75*L, yf + 0.52*L, L*0.17, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function ledgers(x, d, voice){
+  const L = geom.L, half = L*0.95;
+  ctx.strokeStyle = "rgba(43,48,64,.7)"; ctx.lineWidth = 1.1;
+  const span = voice === "cp" ? [2,10] : [-10,-2];
+  const line = v => { const y = Math.round(yOf(v, voice)) + .5; ctx.beginPath(); ctx.moveTo(x-half, y); ctx.lineTo(x+half, y); ctx.stroke(); };
+  for (let v = span[1] + 2; v <= d; v += 2) line(v);
+  for (let v = span[0] - 2; v >= d; v -= 2) line(v);
+}
+function noteHead(x, y, filled, color){
+  const L = geom.L;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.33);
+  ctx.beginPath(); ctx.ellipse(0, 0, L*0.70, L*0.47, 0, 0, 7);
+  if (filled){ ctx.fillStyle = color; ctx.fill(); }
+  else { ctx.fillStyle = "#f7f5ef"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = L*0.17; ctx.stroke(); }
+  ctx.restore();
+}
+function drawNote(x, d, voice, kind, color, sharp){
+  const y = yOf(d, voice), L = geom.L;
+  ledgers(x, d, voice);
+  noteHead(x, y, false, color);
+  if (kind === "half"){
+    const up = voice === "cp" ? d < 6 : d < -6;
+    ctx.strokeStyle = color; ctx.lineWidth = L*0.15; ctx.lineCap = "round";
+    ctx.beginPath();
+    if (up){ ctx.moveTo(x + L*0.62, y - L*0.14); ctx.lineTo(x + L*0.62, y - L*3.2); }
+    else   { ctx.moveTo(x - L*0.62, y + L*0.14); ctx.lineTo(x - L*0.62, y + L*3.2); }
+    ctx.stroke();
+  }
+  if (sharp){
+    ctx.save(); ctx.fillStyle = color; ctx.font = "700 " + (L*1.5) + "px system-ui, sans-serif";
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.fillText("\u266F", x - L*0.95, y);
+    ctx.restore();
+  }
+}
+function drawRest(x, top){
+  const L = geom.L;
+  ctx.fillStyle = INK;
+  ctx.fillRect(x - L*0.55, top + 2*L - L*0.46, L*1.1, L*0.46);
+}
+function drawTie(x1, d1, x2, d2){
+  const L = geom.L, y1 = yU(d1), y2 = yU(d2), up = d1 >= 6;
+  const off = up ? L*0.9 : -L*0.9;
+  ctx.strokeStyle = "rgba(45,110,168,.8)"; ctx.lineWidth = L*0.13;
+  ctx.beginPath();
+  ctx.moveTo(x1 + L*0.7, y1 + (up ? L*0.55 : -L*0.55));
+  ctx.quadraticCurveTo((x1+x2)/2, (y1+y2)/2 + off, x2 - L*0.7, y2 + (up ? L*0.55 : -L*0.55));
+  ctx.stroke();
+}
+
+let flagMap = new Map(), lastIssues = [];
+function render(){
+  const g = geom, n = measures(), L = g.L;
+  ctx.clearRect(0, 0, g.w, g.h);
+
+  /* selection column */
+  if (isFree(state.sel) || state.target === "cf"){
+    const i = state.target === "cf" ? state.sel * per() : state.sel;
+    const x = slotX(Math.min(i, slots()-1));
+    ctx.fillStyle = state.target === "cp" ? "rgba(45,110,168,.10)" : "rgba(107,79,168,.10)";
+    ctx.fillRect(x - g.mw*0.26, g.topU - 8, g.mw*0.52, (g.topL + 4*L + 8) - (g.topU - 8));
+  }
+  /* playhead */
+  if (playInfo.on){
+    const x = g.leftPad + playInfo.beat / 4 * g.mw;
+    ctx.fillStyle = "rgba(194,65,12,.1)";
+    ctx.fillRect(g.leftPad + Math.floor(playInfo.beat/4)*g.mw, g.topU - 8, g.mw, (g.topL + 4*L + 8) - (g.topU - 8));
+    ctx.strokeStyle = "rgba(194,65,12,.55)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x, g.topU - 10); ctx.lineTo(x, g.topL + 4*L + 10); ctx.stroke();
+  }
+
+  drawStaff(g.topU); drawStaff(g.topL);
+  drawTreble(g.leftPad - 29, yU(4), L);
+  drawBass(g.leftPad - 31, yL(-4), L);
+
+  /* bar lines */
+  ctx.strokeStyle = "rgba(43,48,64,.45)"; ctx.lineWidth = 1;
+  for (let m=0;m<=n;m++){
+    const x = Math.round(g.leftPad + m*g.mw) + .5;
+    ctx.beginPath(); ctx.moveTo(x, g.topU); ctx.lineTo(x, g.topU + 4*L); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, g.topL); ctx.lineTo(x, g.topL + 4*L); ctx.stroke();
+    if (m === n){
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(x - 4, g.topU); ctx.lineTo(x - 4, g.topU + 4*L); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - 4, g.topL); ctx.lineTo(x - 4, g.topL + 4*L); ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+  }
+  /* bar numbers */
+  ctx.fillStyle = INK_SOFT; ctx.font = "500 9.5px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  for (let m=0;m<n;m++) ctx.fillText(String(m+1), g.leftPad + m*g.mw + 3, g.topU - 7);
+
+  /* cantus firmus */
+  for (let m=0;m<n;m++){
+    const d = state.cf[m]; if (d == null) continue;
+    drawNote(g.leftPad + m*g.mw + g.mw/2, d, "cf", "whole", COL_CF, cfSharp(m));
+  }
+  /* counterpoint */
+  for (let i=0;i<slots();i++){
+    const role = slotRole(i);
+    if (role === "void") continue;
+    if (role === "rest"){ drawRest(slotX(i), g.topU); continue; }
+    const d = state.cp[i]; if (d == null) continue;
+    drawNote(slotX(i), d, "cp", role === "whole" ? "whole" : "half", COL_CP, cpSharp(i));
+    if (isTie(i)) drawTie(slotX(i-1), state.cp[i-1], slotX(i), d);
+  }
+
+  /* interval numerals */
+  ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const yIv = g.topU + 4*L + g.gap*0.62;
+  ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "#f2f0e6";
+  for (let i=0;i<slots();i++){
+    if (!isSounding(i) || state.cp[i] == null) continue;
+    const cf = cfAt(i); if (cf == null) continue;
+    const d = state.cp[i] - cf;
+    const cons = consonant(state.cp[i], cf, cpSharp(i), cfSharp(Math.floor(i/per())));
+    ctx.fillStyle = d < 0 ? COL_FLAG : cons ? "rgba(43,48,64,.62)" : COL_FLAG;
+    ctx.strokeText(ivName(state.cp[i], cf), slotX(i), yIv);
+    ctx.fillText(ivName(state.cp[i], cf), slotX(i), yIv);
+  }
+
+  /* rule flags */
+  for (const [slot, sev] of flagMap){
+    const x = slotX(Math.min(slot, slots()-1));
+    ctx.fillStyle = sev === "err" ? COL_FLAG : "#b45309";
+    ctx.beginPath();
+    ctx.moveTo(x, g.topU - 20); ctx.lineTo(x + 4.6, g.topU - 13); ctx.lineTo(x - 4.6, g.topU - 13);
+    ctx.closePath(); ctx.fill();
+  }
+
+  /* voice labels */
+  ctx.save();
+  ctx.fillStyle = INK_SOFT; ctx.font = "600 9px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.translate(11, g.topU + 2*L); ctx.rotate(-Math.PI/2); ctx.fillText("COUNTERPOINT", 0, 0); ctx.restore();
+  ctx.save();
+  ctx.fillStyle = INK_SOFT; ctx.font = "600 9px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.translate(11, g.topL + 2*L); ctx.rotate(-Math.PI/2); ctx.fillText("CANTUS FIRMUS", 0, 0); ctx.restore();
+}
+
+/* ============================================================
+   7. AUDIO
+   ============================================================ */
+let ac = null, master = null;
+function audio(){
+  if (ac) return ac;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ac = new AC();
+  master = ac.createGain(); master.gain.value = 0.9;
+  const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2900; lp.Q.value = 0.4;
+  const dly = ac.createDelay(0.6); dly.delayTime.value = 0.21;
+  const fb = ac.createGain(); fb.gain.value = 0.26;
+  const wet = ac.createGain(); wet.gain.value = 0.2;
+  master.connect(lp); lp.connect(ac.destination);
+  lp.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(wet); wet.connect(ac.destination);
+  return ac;
+}
+function voice(ctxA, dest, midi, t0, dur, tone, amp){
+  const hz = 440 * Math.pow(2, (midi - 69) / 12);
+  const g = ctxA.createGain(); g.connect(dest);
+  const o1 = ctxA.createOscillator(), o2 = ctxA.createOscillator();
+  o1.type = tone === "cf" ? "sawtooth" : "triangle"; o2.type = "sine";
+  o1.frequency.value = hz; o2.frequency.value = hz * 2; o2.detune.value = 5;
+  const h = ctxA.createGain(); h.gain.value = tone === "cf" ? 0.1 : 0.17;
+  const tame = ctxA.createBiquadFilter(); tame.type = "lowpass";
+  tame.frequency.value = tone === "cf" ? hz * 4 + 300 : hz * 6 + 500;
+  o1.connect(tame); tame.connect(g); o2.connect(h); h.connect(g);
+  const atk = 0.04, rel = Math.min(0.42, dur * 0.45);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(amp, t0 + atk);
+  g.gain.setValueAtTime(amp, t0 + Math.max(atk + 0.01, dur - rel));
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + 0.06);
+  o1.start(t0); o2.start(t0);
+  o1.stop(t0 + dur + 0.1); o2.stop(t0 + dur + 0.1);
+}
+function buildNotes(){
+  const out = [], p = per();
+  for (let m=0;m<measures();m++){
+    const d = state.cf[m]; if (d == null) continue;
+    out.push({ midi: midiOf(d, cfSharp(m)), start: m*4, dur: 4, voice: "cf" });
+  }
+  for (let i=0;i<slots();i++){
+    const role = slotRole(i);
+    if (role === "void" || role === "rest" || isTie(i)) continue;
+    const d = state.cp[i]; if (d == null) continue;
+    const m = Math.floor(i/p), beat = i % p;
+    let dur = role === "whole" ? 4 : 2;
+    if (isTie(i+1)) dur += 2;
+    out.push({ midi: midiOf(d, cpSharp(i)), start: m*4 + (beat === 1 ? 2 : 0), dur, voice: "cp" });
+  }
+  return out;
+}
+const totalBeats = () => measures() * 4;
+const secPerBeat = () => 60 / state.tempo;
+
+const playInfo = { on:false, t0:0, beat:0, raf:0, timer:0 };
+function schedule(ctxA, dest, at){
+  const spb = secPerBeat();
+  for (const nt of buildNotes())
+    voice(ctxA, dest, nt.midi, at + nt.start*spb, nt.dur*spb*0.97, nt.voice, nt.voice === "cf" ? 0.17 : 0.22);
+}
+function play(){
+  const a = audio();
+  if (a.state === "suspended") a.resume();
+  stop(true);
+  const at = a.currentTime + 0.08;
+  schedule(a, master, at);
+  playInfo.on = true; playInfo.t0 = at; playInfo.beat = 0;
+  setPlayUI(true);
+  const tick = () => {
+    if (!playInfo.on) return;
+    const b = (a.currentTime - playInfo.t0) / secPerBeat();
+    playInfo.beat = Math.max(0, Math.min(totalBeats(), b));
+    render();
+    if (b >= totalBeats() + 0.35){
+      if (state.loop){ play(); return; }
+      stop();
+      return;
+    }
+    playInfo.raf = requestAnimationFrame(tick);
+  };
+  playInfo.raf = requestAnimationFrame(tick);
+}
+function stop(quiet){
+  if (playInfo.raf) cancelAnimationFrame(playInfo.raf);
+  playInfo.raf = 0; playInfo.on = false; playInfo.beat = 0;
+  if (!quiet){ setPlayUI(false); render(); }
+}
+function setPlayUI(on){
+  const b = document.getElementById("playBtn");
+  b.querySelector("span").textContent = on ? "Stop" : "Play";
+  b.querySelector("path").setAttribute("d", on ? "M2 2h8v8H2z" : "M2 1l9 5-9 5z");
+}
+function blip(d, sharp){
+  const a = audio();
+  if (a.state === "suspended") a.resume();
+  voice(a, master, midiOf(d, sharp), a.currentTime + 0.01, 0.26, "cp", 0.2);
+}
+
+/* ============================================================
+   8. EXPORT — MIDI, WAV, share link
+   ============================================================ */
+function download(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 400);
+}
+function varint(v){
+  const b = [v & 0x7f]; v >>>= 7;
+  while (v > 0){ b.unshift((v & 0x7f) | 0x80); v >>>= 7; }
+  return b;
+}
+function chunk(id, bytes){
+  const out = [];
+  for (const c of id) out.push(c.charCodeAt(0));
+  const n = bytes.length;
+  out.push((n>>>24)&255, (n>>>16)&255, (n>>>8)&255, n&255);
+  return out.concat(bytes);
+}
+function midiTrack(notes, channel, program, name){
+  const TPQ = 480, ev = [];
+  for (const c of name) { /* name written below */ }
+  for (const nt of notes){
+    const on = Math.round(nt.start * TPQ), off = Math.round((nt.start + nt.dur*0.96) * TPQ);
+    ev.push({ t:on,  b:[0x90|channel, nt.midi, nt.voice === "cf" ? 78 : 92] });
+    ev.push({ t:off, b:[0x80|channel, nt.midi, 64] });
+  }
+  ev.sort((a,b) => a.t - b.t || (a.b[0] & 0xf0) - (b.b[0] & 0xf0));
+  let data = [];
+  const nameBytes = Array.from(name, ch => ch.charCodeAt(0));
+  data = data.concat(varint(0), [0xff, 0x03, nameBytes.length], nameBytes);
+  data = data.concat(varint(0), [0xc0|channel, program]);
+  let prev = 0;
+  for (const e of ev){ data = data.concat(varint(e.t - prev), e.b); prev = e.t; }
+  data = data.concat(varint(0), [0xff, 0x2f, 0x00]);
+  return chunk("MTrk", data);
+}
+function midiBlob(){
+  const TPQ = 480, us = Math.round(60000000 / state.tempo);
+  const header = chunk("MThd", [0,1, 0,3, (TPQ>>8)&255, TPQ&255]);
+  let meta = [];
+  meta = meta.concat(varint(0), [0xff, 0x51, 0x03, (us>>16)&255, (us>>8)&255, us&255]);
+  meta = meta.concat(varint(0), [0xff, 0x58, 0x04, 4, 2, 24, 8]);
+  meta = meta.concat(varint(0), [0xff, 0x2f, 0x00]);
+  const notes = buildNotes();
+  const bytes = header
+    .concat(chunk("MTrk", meta))
+    .concat(midiTrack(notes.filter(n => n.voice === "cp"), 0, 48, "Counterpoint"))
+    .concat(midiTrack(notes.filter(n => n.voice === "cf"), 1, 42, "Cantus firmus"));
+  return new Blob([new Uint8Array(bytes)], { type:"audio/midi" });
+}
+function wavBlob(buf){
+  const nch = buf.numberOfChannels, len = buf.length, sr = buf.sampleRate;
+  const bytes = 44 + len * nch * 2;
+  const dv = new DataView(new ArrayBuffer(bytes));
+  const str = (off, s) => { for (let i=0;i<s.length;i++) dv.setUint8(off+i, s.charCodeAt(i)); };
+  str(0, "RIFF"); dv.setUint32(4, bytes - 8, true); str(8, "WAVE");
+  str(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+  dv.setUint16(22, nch, true); dv.setUint32(24, sr, true);
+  dv.setUint32(28, sr * nch * 2, true); dv.setUint16(32, nch * 2, true); dv.setUint16(34, 16, true);
+  str(36, "data"); dv.setUint32(40, len * nch * 2, true);
+  const chans = [];
+  for (let c=0;c<nch;c++) chans.push(buf.getChannelData(c));
+  let off = 44;
+  for (let i=0;i<len;i++)
+    for (let c=0;c<nch;c++){
+      let s = Math.max(-1, Math.min(1, chans[c][i]));
+      dv.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true); off += 2;
+    }
+  return new Blob([dv.buffer], { type:"audio/wav" });
+}
+async function renderWav(){
+  const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const dur = totalBeats() * secPerBeat() + 1.6;
+  const oc = new OC(2, Math.ceil(44100 * dur), 44100);
+  const m = oc.createGain(); m.gain.value = 0.9;
+  const lp = oc.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2900; lp.Q.value = 0.4;
+  const dly = oc.createDelay(0.6); dly.delayTime.value = 0.21;
+  const fb = oc.createGain(); fb.gain.value = 0.26;
+  const wet = oc.createGain(); wet.gain.value = 0.2;
+  m.connect(lp); lp.connect(oc.destination);
+  lp.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(wet); wet.connect(oc.destination);
+  schedule(oc, m, 0.05);
+  return wavBlob(await oc.startRendering());
+}
+const slug = () => "cantus-" + MODES[state.mode].label.toLowerCase() + "-sp" + state.species;
+
+function encodeState(){
+  const payload = { s:state.species, m:state.mode, i:state.cfIndex, c:state.cf, p:state.cp, t:state.tempo };
+  return btoa(unescape(encodeURIComponent(JSON.stringify(payload)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function decodeState(txt){
+  try{
+    const b = txt.replace(/-/g,"+").replace(/_/g,"/");
+    const o = JSON.parse(decodeURIComponent(escape(atob(b))));
+    if (!o || !Array.isArray(o.c) || !o.c.length) return false;
+    state.species = [1,2,4].includes(o.s) ? o.s : 1;
+    state.mode = MODES[o.m] ? o.m : "dorian";
+    state.cfIndex = Number.isInteger(o.i) ? o.i : 0;
+    state.cf = o.c.map(v => Number(v));
+    state.tempo = Math.min(152, Math.max(48, Number(o.t) || 84));
+    resizeCp();
+    if (Array.isArray(o.p)) for (let i=0;i<Math.min(o.p.length, state.cp.length);i++)
+      state.cp[i] = o.p[i] == null ? null : Number(o.p[i]);
+    syncTies();
+    return true;
+  } catch(e){ return false; }
+}
+
+/* ============================================================
+   9. PERSISTENCE
+   ============================================================ */
+const AUTO_KEY = "cantus.v1.auto", LIB_KEY = "cantus.v1.library";
+const store = {
+  get(k, fb){ try{ const v = localStorage.getItem(k); return v == null ? fb : JSON.parse(v); } catch(e){ return fb; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } }
+};
+const autosave = () => store.set(AUTO_KEY, encodeState());
+function libRead(){ const v = store.get(LIB_KEY, []); return Array.isArray(v) ? v : []; }
+function libDraw(){
+  const host = document.getElementById("library"), lib = libRead();
+  host.innerHTML = "";
+  if (!lib.length){
+    const p = document.createElement("p");
+    p.className = "empty"; p.textContent = "Nothing saved yet — “Save this piece” keeps it in this browser.";
+    host.appendChild(p); return;
+  }
+  lib.forEach((entry, idx) => {
+    const chip = document.createElement("span"); chip.className = "chip";
+    const load = document.createElement("button");
+    load.type = "button"; load.className = "ld"; load.textContent = entry.n;
+    load.addEventListener("click", () => {
+      if (decodeState(entry.d)){ stop(); syncUI(); refresh(true); toast("Loaded “" + entry.n + "”"); }
+    });
+    const rm = document.createElement("button");
+    rm.type = "button"; rm.className = "rm"; rm.textContent = "\u00d7"; rm.setAttribute("aria-label", "Delete " + entry.n);
+    rm.addEventListener("click", () => { const l = libRead(); l.splice(idx,1); store.set(LIB_KEY, l); libDraw(); });
+    chip.append(load, rm); host.appendChild(chip);
+  });
+}
+
+/* ============================================================
+   10. UI
+   ============================================================ */
+let toastTimer = 0;
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 2300);
+}
+function refresh(relayout){
+  if (relayout) layout();
+  syncTies();
+  const { issues, complete } = analyze();
+  lastIssues = issues;
+  flagMap = new Map();
+  for (const it of issues) if (!flagMap.has(it.slot) || it.sev === "err") flagMap.set(it.slot, it.sev);
+  drawIssues(issues, complete);
+  render();
+  statusText();
+  autosave();
+}
+function drawIssues(issues, complete){
+  const ul = document.getElementById("issues");
+  const pill = document.getElementById("verdictPill"), vt = document.getElementById("verdictText");
+  ul.innerHTML = "";
+  const errs = issues.filter(i => i.sev === "err").length;
+  const warns = issues.length - errs;
+  const written = freeSlots().filter(i => state.cp[i] != null).length;
+  if (!written){
+    pill.style.background = "#64748b"; pill.textContent = "empty";
+    vt.textContent = "write a line to begin";
+  } else if (errs){
+    pill.style.background = "var(--err)"; pill.textContent = errs + (errs === 1 ? " error" : " errors");
+    vt.textContent = warns ? warns + " more to tidy" : "fix these and it is legal";
+  } else if (!complete){
+    pill.style.background = "var(--warn)"; pill.textContent = "in progress";
+    vt.textContent = written + " of " + freeSlots().length + " notes written";
+  } else if (warns){
+    pill.style.background = "var(--warn)"; pill.textContent = warns + (warns === 1 ? " caution" : " cautions");
+    vt.textContent = "no rule broken, but it could sing better";
+  } else {
+    pill.style.background = "var(--ok)"; pill.textContent = "clean";
+    vt.textContent = "Fux would sign this one";
+  }
+  if (!issues.length){
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = written ? "No violations found in what you have written so far." :
+      "Rules are checked as you write: consonance, parallels, leaps, climax and the cadence.";
+    ul.appendChild(p); return;
+  }
+  for (const it of issues){
+    const li = document.createElement("li"); li.tabIndex = 0;
+    const bar = document.createElement("i");
+    bar.className = "bar"; bar.style.background = it.sev === "err" ? "var(--err)" : "var(--warn)";
+    const box = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = it.title;
+    const m = document.createElement("span"); m.className = "m";
+    m.textContent = "bar " + (Math.floor(it.slot/per())+1) + " · ";
+    const txt = document.createElement("span"); txt.textContent = it.msg;
+    box.append(b, m, txt);
+    li.append(bar, box);
+    const go = () => {
+      if (state.target === "cp") state.sel = it.slot; else state.sel = Math.floor(it.slot/per());
+      render();
+      scroller.scrollTo({ left: Math.max(0, slotX(it.slot) - scroller.clientWidth/2), behavior:"smooth" });
+    };
+    li.addEventListener("click", go);
+    li.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); go(); } });
+    ul.appendChild(li);
+  }
+}
+function statusText(){
+  const el = document.getElementById("statusLine");
+  if (state.target === "cf"){
+    const m = Math.min(state.sel, measures()-1), d = state.cf[m];
+    el.textContent = "bar " + (m+1) + " · cantus " + (d == null ? "—" : nameOf(d, cfSharp(m)));
+    return;
+  }
+  const i = Math.min(state.sel, slots()-1), d = state.cp[i], cf = cfAt(i);
+  if (d == null){ el.textContent = "bar " + (Math.floor(i/per())+1) + " · empty — tap the upper staff"; return; }
+  el.textContent = "bar " + (Math.floor(i/per())+1) + " · " + nameOf(d, cpSharp(i)) +
+    " over " + nameOf(cf, cfSharp(Math.floor(i/per()))) + " · " + ivOrd(d, cf);
+}
+function syncUI(){
+  document.querySelectorAll("#speciesSeg button").forEach(b =>
+    b.setAttribute("aria-pressed", String(Number(b.dataset.sp) === state.species)));
+  document.getElementById("modeSel").value = state.mode;
+  fillCantusSelect();
+  document.getElementById("targetSel").value = state.target;
+  document.getElementById("tempo").value = state.tempo;
+  document.getElementById("tempoOut").textContent = state.tempo + " bpm";
+  document.getElementById("loopBtn").setAttribute("aria-pressed", String(state.loop));
+  const sp = {
+    1:["First species","<b>Note against note.</b> One whole note over each note of the cantus, every pair a consonance, and the line walking mostly by step."],
+    2:["Second species","<b>Two against one.</b> Half notes over each whole note. Downbeats stay consonant; a weak beat may be dissonant only while passing by step."],
+    4:["Fourth species","<b>Half a bar out of phase.</b> Every note is tied across the barline. When the tie lands dissonant it must fall one step \u2014 a suspension."]
+  }[state.species];
+  document.getElementById("pSpeciesTitle").textContent = sp[0];
+  document.getElementById("pSpecies").innerHTML = sp[1];
+  document.getElementById("pCadence").innerHTML = MODES[state.mode].cadence;
+}
+function fillCantusSelect(){
+  const sel = document.getElementById("cfSel"), list = CANTI[state.mode];
+  sel.innerHTML = "";
+  list.forEach((c, i) => {
+    const o = document.createElement("option"); o.value = String(i); o.textContent = c.name; sel.appendChild(o);
+  });
+  const custom = document.createElement("option");
+  custom.value = "custom"; custom.textContent = "Custom (edited)";
+  sel.appendChild(custom);
+  const preset = list[state.cfIndex];
+  const same = preset && preset.notes.length === state.cf.length && preset.notes.every((v,i) => v === state.cf[i]);
+  sel.value = same ? String(state.cfIndex) : "custom";
+}
+function loadCantus(idx){
+  state.cfIndex = idx;
+  state.cf = CANTI[state.mode][idx].notes.slice();
+  resizeCp();
+  state.cp.fill(null);
+  state.sel = firstSoundingSlot();
+}
+
+/* ---------- pointer editing ---------- */
+const PITCH_MIN = -16, PITCH_MAX = 17;
+function hit(ev){
+  const r = cvs.getBoundingClientRect();
+  const x = ev.clientX - r.left, y = ev.clientY - r.top;
+  const split = geom.topU + 4*geom.L + geom.gap*0.5;
+  const voice = y < split ? "cp" : "cf";
+  const dRaw = voice === "cp"
+    ? Math.round((geom.topU + 4*geom.L - y) / (geom.L/2)) + 2
+    : Math.round((geom.topL + 4*geom.L - y) / (geom.L/2)) - 10;
+  const dia = Math.max(PITCH_MIN, Math.min(PITCH_MAX, dRaw));
+  const rel = (x - geom.leftPad) / geom.mw;
+  const m = Math.max(0, Math.min(measures()-1, Math.floor(rel)));
+  let slot = m;
+  if (per() === 2){
+    const frac = rel - Math.floor(rel);
+    slot = m*2 + (frac > 0.52 ? 1 : 0);
+    const role = slotRole(slot);
+    if (role === "void") slot = m*2;
+    else if (role === "rest") slot = 1;
+  }
+  return { voice, dia, m, slot };
+}
+let dragging = null;
+function applyHit(h){
+  if (h.voice === "cf"){
+    if (state.cf[h.m] === h.dia) return false;
+    state.cf[h.m] = h.dia; state.sel = h.m;
+    if (state.target !== "cf"){ state.target = "cf"; document.getElementById("targetSel").value = "cf"; }
+    return true;
+  }
+  if (!isFree(h.slot)) return false;
+  if (state.target !== "cp"){ state.target = "cp"; document.getElementById("targetSel").value = "cp"; }
+  state.sel = h.slot;
+  if (state.cp[h.slot] === h.dia) return false;
+  state.cp[h.slot] = h.dia;
+  return true;
+}
+cvs.addEventListener("pointerdown", ev => {
+  const h = hit(ev);
+  dragging = { voice:h.voice, slot:h.slot, m:h.m };
+  cvs.setPointerCapture(ev.pointerId);
+  if (applyHit(h)) blip(h.dia, false);
+  refresh();
+  ev.preventDefault();
+});
+cvs.addEventListener("pointermove", ev => {
+  if (!dragging) return;
+  const h = hit(ev);
+  h.voice = dragging.voice; h.slot = dragging.slot; h.m = dragging.m;
+  const before = dragging.voice === "cf" ? state.cf[h.m] : state.cp[h.slot];
+  if (before !== h.dia && applyHit(h)){ blip(h.dia, false); refresh(); }
+});
+const endDrag = () => { dragging = null; };
+cvs.addEventListener("pointerup", endDrag);
+cvs.addEventListener("pointercancel", endDrag);
+
+/* ---------- keyboard ---------- */
+window.addEventListener("keydown", ev => {
+  const tag = (ev.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "select" || tag === "textarea") return;
+  const cp = state.target === "cp";
+  const maxIdx = cp ? slots()-1 : measures()-1;
+  const stepSel = dir => {
+    let i = state.sel;
+    do { i = Math.max(0, Math.min(maxIdx, i + dir)); } while (cp && !isFree(i) && i > 0 && i < maxIdx);
+    if (cp && !isFree(i)) return;
+    state.sel = i; refresh();
+    const x = slotX(cp ? i : i*per());
+    if (x - 40 < scroller.scrollLeft) scroller.scrollLeft = Math.max(0, x - 60);
+    if (x + 40 > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = x - scroller.clientWidth + 60;
+  };
+  const nudge = dir => {
+    if (cp){
+      const i = state.sel; if (!isFree(i)) return;
+      const base = state.cp[i] == null ? cfAt(i) + 7 : state.cp[i] + dir;
+      state.cp[i] = Math.max(PITCH_MIN, Math.min(PITCH_MAX, base));
+      blip(state.cp[i], cpSharp(i));
+    } else {
+      const m = state.sel;
+      state.cf[m] = Math.max(PITCH_MIN, Math.min(PITCH_MAX, (state.cf[m] == null ? -6 : state.cf[m] + dir)));
+      blip(state.cf[m], false);
+    }
+    refresh();
+  };
+  switch (ev.key){
+    case "ArrowLeft":  ev.preventDefault(); stepSel(-1); break;
+    case "ArrowRight": ev.preventDefault(); stepSel(1); break;
+    case "ArrowUp":    ev.preventDefault(); nudge(1); break;
+    case "ArrowDown":  ev.preventDefault(); nudge(-1); break;
+    case "Backspace":
+    case "Delete":
+      ev.preventDefault();
+      if (cp && isFree(state.sel)){ state.cp[state.sel] = null; refresh(); }
+      break;
+    case " ":
+      ev.preventDefault();
+      playInfo.on ? stop() : play();
+      break;
+  }
+});
+
+/* ---------- controls ---------- */
+document.getElementById("speciesSeg").addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  state.species = Number(b.dataset.sp);
+  stop(); resizeCp(); state.cp.fill(null); state.sel = firstSoundingSlot();
+  syncUI(); refresh(true);
+  toast(state.species === 1 ? "First species — note against note" :
+        state.species === 2 ? "Second species — two against one" :
+                              "Fourth species — tied suspensions");
+});
+document.getElementById("modeSel").addEventListener("change", ev => {
+  state.mode = ev.target.value; stop(); loadCantus(0); syncUI(); refresh(true);
+});
+document.getElementById("cfSel").addEventListener("change", ev => {
+  if (ev.target.value === "custom"){ fillCantusSelect(); return; }
+  stop(); loadCantus(Number(ev.target.value)); syncUI(); refresh(true);
+});
+document.getElementById("targetSel").addEventListener("change", ev => {
+  state.target = ev.target.value;
+  state.sel = state.target === "cf" ? Math.min(state.sel, measures()-1) : firstSoundingSlot();
+  refresh();
+});
+document.getElementById("tempo").addEventListener("input", ev => {
+  state.tempo = Number(ev.target.value);
+  document.getElementById("tempoOut").textContent = state.tempo + " bpm";
+  autosave();
+});
+document.getElementById("playBtn").addEventListener("click", () => { playInfo.on ? stop() : play(); });
+document.getElementById("loopBtn").addEventListener("click", ev => {
+  state.loop = !state.loop; ev.currentTarget.setAttribute("aria-pressed", String(state.loop));
+});
+document.getElementById("clearBtn").addEventListener("click", () => {
+  stop(); state.cp.fill(null); state.sel = firstSoundingSlot(); refresh(); toast("Counterpoint cleared");
+});
+document.getElementById("solveBtn").addEventListener("click", ev => {
+  const btn = ev.currentTarget;
+  btn.disabled = true; btn.textContent = "Composing…";
+  setTimeout(() => {
+    const t0 = performance.now();
+    const res = solve();
+    btn.disabled = false; btn.textContent = "Auto-compose";
+    if (res.ok){
+      state.sel = firstSoundingSlot(); refresh();
+      toast("Composed in " + Math.round(performance.now() - t0) + " ms · " +
+            (res.warns ? res.warns + " caution" + (res.warns === 1 ? "" : "s") : "clean"));
+    } else { refresh(); toast("No legal line found for this cantus — try another species or cantus"); }
+  }, 20);
+});
+document.getElementById("midiBtn").addEventListener("click", () => {
+  const notes = buildNotes();
+  if (!notes.some(n => n.voice === "cp")){ toast("Write some counterpoint first"); return; }
+  const blob = midiBlob();
+  download(blob, slug() + ".mid");
+  toast("MIDI saved · " + blob.size + " bytes, 3 tracks");
+});
+document.getElementById("wavBtn").addEventListener("click", async ev => {
+  const btn = ev.currentTarget;
+  btn.disabled = true; btn.textContent = "Rendering…";
+  try{
+    const blob = await renderWav();
+    download(blob, slug() + ".wav");
+    toast("WAV saved · " + (blob.size/1048576).toFixed(2) + " MB");
+  } catch(e){ toast("Render failed: " + e.message); }
+  btn.disabled = false; btn.textContent = "Export WAV";
+});
+document.getElementById("shareBtn").addEventListener("click", async () => {
+  const url = location.origin + location.pathname + "#s=" + encodeState();
+  history.replaceState(null, "", "#s=" + encodeState());
+  try{ await navigator.clipboard.writeText(url); toast("Share link copied"); }
+  catch(e){ toast("Link is in the address bar — copy it from there"); }
+});
+document.getElementById("saveBtn").addEventListener("click", () => {
+  const lib = libRead();
+  const name = MODES[state.mode].label.slice(0,3) + " · sp" + state.species + " · " +
+               new Date().toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
+  lib.unshift({ n:name, d:encodeState(), t:Date.now() });
+  while (lib.length > 10) lib.pop();
+  if (store.set(LIB_KEY, lib)){ libDraw(); toast("Saved to this browser"); }
+  else toast("Could not write to storage");
+});
+
+/* ---------- boot ---------- */
+let ro = null;
+function boot(){
+  const hash = location.hash.match(/#s=([A-Za-z0-9\-_]+)/);
+  let loaded = false;
+  if (hash) loaded = decodeState(hash[1]);
+  if (!loaded){
+    const auto = store.get(AUTO_KEY, null);
+    if (typeof auto === "string") loaded = decodeState(auto);
+  }
+  if (!loaded){ state.cf = CANTI.dorian[0].notes.slice(); resizeCp(); }
+  state.sel = firstSoundingSlot();
+  syncUI(); libDraw();
+  layout(); refresh();
+
+  if (window.ResizeObserver){
+    ro = new ResizeObserver(() => { layout(); render(); });
+    ro.observe(scroller);
+  } else window.addEventListener("resize", () => { layout(); render(); });
+
+  /* a first taste: if nothing is written, sketch a line so the page is alive */
+  if (!freeSlots().some(i => state.cp[i] != null)){
+    const res = solve();
+    refresh();
+    if (res.ok) document.getElementById("footNote").textContent =
+      "Day 191 · a solved line to start from — clear it and write your own";
+  }
+}
+boot();
+window.addEventListener("pagehide", () => { if (ac) ac.suspend(); });
+})();
+</script>
+</body>
+</html>
