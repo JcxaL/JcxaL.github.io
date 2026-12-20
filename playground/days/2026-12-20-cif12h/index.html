@@ -1,0 +1,1199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Isobar — Synoptic Chart Studio</title>
+<meta name="description" content="Build a weather map: drop pressure centres, contour the isobars, watch the geostrophic wind spin up, draw fronts, export the chart.">
+<style>
+  :root{
+    --bg:#060b14; --bg2:#0b1320; --ink:#e8eef7; --dim:#8da2bd; --line:#1d2b40;
+    --hi:#f87171; --lo:#38bdf8; --warm:#fb7185; --cold:#38bdf8; --occ:#c084fc; --acc:#fbbf24;
+    --panel:rgba(10,17,28,.88);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    overflow:hidden; overscroll-behavior:none;
+  }
+  #app{position:fixed;inset:0;display:flex;flex-direction:column}
+
+  /* ---- top bar ---- */
+  #bar{
+    display:flex;align-items:center;gap:10px;padding:8px 12px;
+    background:linear-gradient(180deg,#0a1220,#070d18);border-bottom:1px solid var(--line);
+    z-index:6;flex:0 0 auto;
+  }
+  #brand{display:flex;align-items:baseline;gap:8px;margin-right:4px}
+  #brand b{font-size:15px;letter-spacing:.14em;text-transform:uppercase}
+  #brand span{font-size:11px;color:var(--dim);letter-spacing:.04em}
+  .pills{display:flex;background:#0d1627;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+  .pill{
+    border:0;background:transparent;color:var(--dim);font:600 12px/1 system-ui,sans-serif;
+    padding:7px 12px;border-radius:999px;cursor:pointer;letter-spacing:.02em;transition:.18s;
+  }
+  .pill[aria-pressed="true"]{background:#1b2a43;color:#fff;box-shadow:0 1px 0 #2b3f60 inset}
+  .pill:hover{color:#cfe0f5}
+  .spacer{flex:1}
+  .btn{
+    border:1px solid var(--line);background:#0d1627;color:var(--ink);
+    font:600 12px/1 system-ui,sans-serif;padding:8px 11px;border-radius:9px;cursor:pointer;transition:.18s;
+  }
+  .btn:hover{background:#17243a;border-color:#2b3f60}
+  .btn.go{background:#13263c;border-color:#27425f;color:#bfe3ff}
+  .btn.warn{color:#ffb4b4}
+  #panelToggle{display:none}
+
+  /* ---- stage ---- */
+  #stage{position:relative;flex:1 1 auto;min-height:0}
+  #cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+  .card{
+    position:absolute;background:var(--panel);backdrop-filter:blur(10px);
+    border:1px solid var(--line);border-radius:12px;padding:9px 11px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45);pointer-events:none;
+  }
+  #probe{left:12px;bottom:12px;min-width:198px;font-variant-numeric:tabular-nums}
+  #probe .ph{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+  #probe .pv{font-size:21px;font-weight:700;margin:1px 0 4px}
+  #probe .row{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:#c3d4ea}
+  #probe .row b{color:#fff;font-weight:600}
+  #arrowWrap{display:flex;align-items:center;gap:8px;margin-top:6px}
+  #arrow{width:26px;height:26px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;background:#0a1322}
+  #arrow i{display:block;width:0;height:0;border:5px solid transparent;border-bottom-color:var(--acc);transform:translateY(-2px)}
+  #hint{
+    position:absolute;left:50%;top:12px;transform:translateX(-50%);
+    background:rgba(8,14,24,.82);border:1px solid var(--line);border-radius:999px;
+    padding:6px 14px;font-size:12px;color:#b9cbe4;pointer-events:none;transition:opacity .4s;
+  }
+  #toast{
+    position:absolute;left:50%;bottom:16px;transform:translate(-50%,10px);opacity:0;
+    background:#132338;border:1px solid #2b3f60;border-radius:10px;padding:8px 14px;
+    font-size:12.5px;pointer-events:none;transition:.25s;
+  }
+  #toast.on{opacity:1;transform:translate(-50%,0)}
+
+  /* ---- panel ---- */
+  #panel{
+    position:absolute;top:0;right:0;bottom:0;width:306px;z-index:5;
+    background:linear-gradient(180deg,rgba(9,15,26,.95),rgba(7,12,22,.97));
+    border-left:1px solid var(--line);backdrop-filter:blur(14px);
+    overflow-y:auto;padding:12px 12px 26px;
+  }
+  #panel::-webkit-scrollbar{width:9px}
+  #panel::-webkit-scrollbar-thumb{background:#1d2b40;border-radius:9px}
+  .sec{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:#09101c}
+  .sec > h3{
+    margin:0 0 9px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:700;
+  }
+  .ctl{display:flex;align-items:center;gap:8px;margin:7px 0}
+  .ctl label{flex:0 0 76px;font-size:11.5px;color:#a9bdd6}
+  .ctl output{flex:0 0 62px;text-align:right;font-size:11.5px;color:#fff;font-variant-numeric:tabular-nums}
+  input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:22px;background:transparent;cursor:pointer}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;background:#1b2840;border-radius:4px}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--acc);
+    margin-top:-5.5px;box-shadow:0 0 0 3px rgba(251,191,36,.18)
+  }
+  input[type=range]::-moz-range-track{height:4px;background:#1b2840;border-radius:4px}
+  input[type=range]::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:var(--acc)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .chip{
+    border:1px solid var(--line);background:#0d1627;color:#c3d4ea;border-radius:8px;
+    padding:8px 6px;font:600 11.5px/1.1 system-ui,sans-serif;cursor:pointer;text-align:center;transition:.16s;
+  }
+  .chip:hover{background:#16233a}
+  .chip[aria-pressed="true"]{background:#1b2a43;color:#fff;border-color:#33496b}
+  .chip.cold[aria-pressed="true"]{border-color:var(--cold);color:#cfefff}
+  .chip.warm[aria-pressed="true"]{border-color:var(--warm);color:#ffdadf}
+  .chip.occ[aria-pressed="true"]{border-color:var(--occ);color:#ecdcff}
+  .chip.sta[aria-pressed="true"]{border-color:#9aa7bd;color:#e6edf7}
+  .sw{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;font-size:12px;color:#a9bdd6}
+  .sw input{appearance:none;-webkit-appearance:none;width:38px;height:21px;border-radius:999px;background:#17233a;position:relative;cursor:pointer;transition:.2s;border:1px solid var(--line)}
+  .sw input:checked{background:#20405e;border-color:#2f5e86}
+  .sw input::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#7f94b3;transition:.2s}
+  .sw input:checked::after{left:19px;background:var(--acc)}
+  .note{font-size:11px;color:#718aa8;margin:6px 0 0;line-height:1.4}
+  .saveRow{display:flex;gap:6px;align-items:center;margin-top:7px}
+  .saveRow input[type=text]{
+    flex:1;min-width:0;background:#0b1422;border:1px solid var(--line);color:var(--ink);
+    border-radius:8px;padding:7px 8px;font:12px system-ui,sans-serif
+  }
+  #saveList{margin-top:8px;display:flex;flex-direction:column;gap:5px}
+  .saveItem{display:flex;gap:6px;align-items:center;background:#0b1422;border:1px solid var(--line);border-radius:8px;padding:5px 7px}
+  .saveItem span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+  .saveItem button{border:0;background:transparent;color:#7f94b3;cursor:pointer;font-size:12px;padding:2px 4px;border-radius:6px}
+  .saveItem button:hover{color:#fff;background:#17233a}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:#8da2bd;margin-top:4px}
+  .legend i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
+
+  @media (min-width: 881px){ #stage{margin-right:306px} }
+  @media (max-width: 880px){
+    #panelToggle{display:inline-block}
+    #panel{
+      width:100%;top:auto;height:62vh;border-left:0;border-top:1px solid var(--line);
+      border-radius:16px 16px 0 0;transform:translateY(100%);transition:transform .32s cubic-bezier(.3,1.1,.4,1);
+    }
+    #panel.open{transform:translateY(0)}
+    #brand span{display:none}
+    #bar{gap:7px;padding:8px 10px;flex-wrap:nowrap}
+    #pngBtn,#playBtn{display:none}
+    #modes{flex:0 1 auto;min-width:0}
+    .pill{padding:7px 8px;font-size:11px}
+    #probe{left:8px;bottom:8px;min-width:170px;padding:7px 9px}
+    #probe .pv{font-size:18px}
+    .pill{padding:7px 9px;font-size:11.5px}
+  }
+  @media (max-width: 520px){
+    #brand b{font-size:13px}
+    .btn{padding:7px 9px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <div id="brand"><b>Isobar</b><span>Synoptic Chart Studio</span></div>
+    <div class="pills" id="modes">
+      <button class="pill" data-mode="centres" aria-pressed="true">Centres</button>
+      <button class="pill" data-mode="fronts" aria-pressed="false">Fronts</button>
+      <button class="pill" data-mode="probe" aria-pressed="false">Probe</button>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn" id="playBtn" title="Pause / resume the wind (Space)">Pause</button>
+    <button class="btn go" id="pngBtn" title="Download the chart as PNG">PNG</button>
+    <button class="btn" id="panelToggle">Controls</button>
+  </header>
+
+  <main id="stage">
+    <canvas id="cv"></canvas>
+    <div class="card" id="probe">
+      <div class="ph">Station</div>
+      <div class="pv" id="pvPress">1013.0 hPa</div>
+      <div class="row"><span>Surface wind</span><b id="pvWind">—</b></div>
+      <div class="row"><span>Geostrophic</span><b id="pvGeo">—</b></div>
+      <div class="row"><span>Gradient</span><b id="pvGrad">—</b></div>
+      <div id="arrowWrap"><div id="arrow"><i></i></div><span id="pvDir" style="font-size:12px;color:#c3d4ea">calm</span></div>
+    </div>
+    <div id="hint">Tap the chart to drop a low · drag centres · switch modes above</div>
+    <div id="toast"></div>
+  </main>
+
+  <aside id="panel">
+    <div class="sec">
+      <h3>Presets</h3>
+      <div class="grid3" id="presets">
+        <button class="chip" data-p="cyclone">Atlantic<br>cyclone</button>
+        <button class="chip" data-p="block">Blocking<br>high</button>
+        <button class="chip" data-p="gale">Gale<br>warning</button>
+        <button class="chip" data-p="col">Col &amp;<br>trough</button>
+        <button class="chip" data-p="twin">Twin<br>lows</button>
+        <button class="chip" data-p="clear">Blank<br>chart</button>
+      </div>
+    </div>
+
+    <div class="sec" id="secCentres">
+      <h3>Pressure centres</h3>
+      <div class="grid2">
+        <button class="chip" id="addLow" aria-pressed="true">Place LOW</button>
+        <button class="chip" id="addHigh" aria-pressed="false">Place HIGH</button>
+      </div>
+      <div class="ctl"><label>Strength</label><input type="range" id="amp" min="4" max="42" step="1" value="22"><output id="ampO">22 hPa</output></div>
+      <div class="ctl"><label>Radius</label><input type="range" id="sig" min="6" max="58" step="1" value="22"><output id="sigO">0.22</output></div>
+      <p class="note" id="selNote">No centre selected — tap one on the chart to edit it.</p>
+      <div class="grid2" style="margin-top:7px">
+        <button class="chip" id="delSel">Delete centre</button>
+        <button class="chip" id="clearC">Clear all</button>
+      </div>
+    </div>
+
+    <div class="sec" id="secFronts">
+      <h3>Fronts</h3>
+      <div class="grid2">
+        <button class="chip cold" data-f="cold" aria-pressed="true">Cold</button>
+        <button class="chip warm" data-f="warm" aria-pressed="false">Warm</button>
+        <button class="chip occ" data-f="occluded" aria-pressed="false">Occluded</button>
+        <button class="chip sta" data-f="stationary" aria-pressed="false">Stationary</button>
+      </div>
+      <p class="note">In <b>Fronts</b> mode: tap to lay points, then <b>Finish</b> (or press Enter) to close the line.</p>
+      <div class="grid3" style="margin-top:7px">
+        <button class="chip" id="finF">Finish</button>
+        <button class="chip" id="undoF">Undo</button>
+        <button class="chip" id="clrF">Clear</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>Atmosphere</h3>
+      <div class="ctl"><label>Latitude</label><input type="range" id="lat" min="12" max="72" step="1" value="50"><output id="latO">50°N</output></div>
+      <div class="sw"><span>Southern hemisphere</span><input type="checkbox" id="hemi"></div>
+      <div class="ctl"><label>Friction</label><input type="range" id="fric" min="0" max="100" step="1" value="45"><output id="fricO">45%</output></div>
+      <div class="ctl"><label>Chart width</label><input type="range" id="dom" min="800" max="6000" step="100" value="3200"><output id="domO">3200 km</output></div>
+      <div class="ctl"><label>Isobars</label><input type="range" id="ival" min="0" max="3" step="1" value="2"><output id="ivalO">4 hPa</output></div>
+      <p class="note">Friction turns the wind across the isobars toward low pressure and bleeds off speed — 0% is pure geostrophic flow.</p>
+    </div>
+
+    <div class="sec">
+      <h3>Layers</h3>
+      <div class="sw"><span>Pressure shading</span><input type="checkbox" id="lShade" checked></div>
+      <div class="sw"><span>Streamlines</span><input type="checkbox" id="lFlow" checked></div>
+      <div class="sw"><span>Wind barbs</span><input type="checkbox" id="lBarb" checked></div>
+      <div class="sw"><span>Graticule</span><input type="checkbox" id="lGrat" checked></div>
+      <div class="sw"><span>Wind running</span><input type="checkbox" id="lRun" checked></div>
+      <div class="legend">
+        <span><i style="background:var(--cold)"></i>cold</span>
+        <span><i style="background:var(--warm)"></i>warm</span>
+        <span><i style="background:var(--occ)"></i>occluded</span>
+        <span><i style="background:#9aa7bd"></i>stationary</span>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>Export &amp; share</h3>
+      <div class="grid3">
+        <button class="chip" id="pngBtn2">PNG</button>
+        <button class="chip" id="jsonBtn">JSON</button>
+        <button class="chip" id="linkBtn">Link</button>
+      </div>
+      <div class="saveRow">
+        <input type="text" id="saveName" placeholder="Chart name" maxlength="28">
+        <button class="chip" id="saveBtn" style="flex:0 0 68px">Save</button>
+      </div>
+      <div id="saveList"></div>
+    </div>
+
+    <div class="sec">
+      <h3>Keys</h3>
+      <p class="note">
+        <b>1 2 3</b> modes · <b>L / H</b> drop a low or high at the pointer · <b>Space</b> pause wind ·
+        <b>B</b> barbs · <b>G</b> shading · <b>Backspace</b> delete selected centre.
+      </p>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+"use strict";
+
+/* ======================================================================
+   Isobar — Synoptic Chart Studio
+   Pressure field -> marching-squares isobars -> geostrophic / gradient
+   wind -> animated streamlines, barbs, fronts, station probe, export.
+   ====================================================================== */
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const stage = document.getElementById('stage');
+
+const OMEGA = 7.2921e-5, RHO = 1.225, BASE = 1013;
+const IVALS = [1, 2, 4, 8];
+const SAVE_KEY = 'isobar_charts_v1', AUTO_KEY = 'isobar_auto_v1';
+
+let W = 0, H = 0, DPR = 1, aspect = 1;
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+/* ---------- state ---------- */
+const S = {
+  centres: [],
+  fronts: [],
+  lat: 50, hemi: 1, fric: 0.45, domKm: 3200, ivalIdx: 2,
+  shade: true, flow: true, barbs: true, grat: true,
+  stations: []
+};
+let mode = 'centres', frontType = 'cold', placeSign = -1;
+let sel = -1, drag = null, draft = null, running = true;
+let pointer = { x: .5, y: .35, on: false };
+
+/* ---------- layers ---------- */
+const bgC = document.createElement('canvas'), bgX = bgC.getContext('2d');   // graticule + shading
+const fxC = document.createElement('canvas'), fxX = fxC.getContext('2d');   // streamline trails
+const fgC = document.createElement('canvas'), fgX = fgC.getContext('2d');   // isobars, fronts, barbs
+let bgDirty = true, fgDirty = true;
+
+/* ---------- field ---------- */
+let GC = 0, GR = 0, field = null, pMin = BASE, pMax = BASE;
+
+function pressureAt(x, y) {
+  let p = BASE;
+  for (let i = 0; i < S.centres.length; i++) {
+    const c = S.centres[i];
+    const dx = (x - c.x) * aspect, dy = y - c.y;
+    p += c.amp * Math.exp(-(dx * dx + dy * dy) / (2 * c.sig * c.sig));
+  }
+  return p;
+}
+
+function buildField() {
+  GC = Math.max(40, Math.min(190, Math.round(W / 7)));
+  GR = Math.max(30, Math.round(GC / Math.max(aspect, .2)));
+  if (!field || field.length !== GC * GR) field = new Float32Array(GC * GR);
+  pMin = 1e9; pMax = -1e9;
+  for (let j = 0; j < GR; j++) {
+    const y = j / (GR - 1);
+    for (let i = 0; i < GC; i++) {
+      const v = pressureAt(i / (GC - 1), y);
+      field[j * GC + i] = v;
+      if (v < pMin) pMin = v;
+      if (v > pMax) pMax = v;
+    }
+  }
+}
+
+/* metres per normalised unit (y spans the chart height) */
+function metresPerUnitX() { return S.domKm * 1000; }
+function metresPerUnitY() { return S.domKm * 1000 / Math.max(aspect, .0001); }
+function coriolis() { return 2 * OMEGA * Math.sin(S.lat * Math.PI / 180) * S.hemi; }
+
+/* wind in normalised-screen direction + speed in m/s */
+function windAt(x, y) {
+  const h = 0.0035;
+  const gx = (pressureAt(x + h, y) - pressureAt(x - h, y)) / (2 * h); // hPa / unit x
+  const gy = (pressureAt(x, y + h) - pressureAt(x, y - h)) / (2 * h); // hPa / unit y
+  const dpdx = gx * 100 / metresPerUnitX();                           // Pa / m
+  const dpdy = gy * 100 / metresPerUnitY();
+  const f = coriolis();
+  const inv = 1 / (RHO * f);
+  const wx = dpdy * inv, wy = -dpdx * inv;                            // geostrophic, screen axes
+  const geoRaw = Math.hypot(wx, wy);
+  const gradHpa = Math.hypot(gx / aspect, gy) * 100 / (S.domKm * 10); // hPa per 100 km
+  if (geoRaw < 1e-6) return { x: 0, y: 0, sp: 0, geo: 0, grad: gradHpa };
+  // surface friction: turn the wind toward low pressure and shed speed
+  const a = -S.fric * 0.60 * Math.sign(f || 1);
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const rx = wx * ca - wy * sa, ry = wx * sa + wy * ca;
+  const geo = Math.min(geoRaw, 140);
+  const sp = Math.min(geoRaw * (1 - 0.42 * S.fric), 110);
+  const k = sp / geoRaw;                                              // (x,y) carries m/s
+  return { x: rx * k, y: ry * k, sp, geo, grad: gradHpa };
+}
+
+/* ======================================================================
+   marching squares
+   ====================================================================== */
+function contour(level) {
+  const segs = [];
+  const sx = W / (GC - 1), sy = H / (GR - 1);
+  for (let j = 0; j < GR - 1; j++) {
+    for (let i = 0; i < GC - 1; i++) {
+      const a = field[j * GC + i], b = field[j * GC + i + 1],
+            c = field[(j + 1) * GC + i + 1], d = field[(j + 1) * GC + i];
+      let k = 0;
+      if (a > level) k |= 8;
+      if (b > level) k |= 4;
+      if (c > level) k |= 2;
+      if (d > level) k |= 1;
+      if (k === 0 || k === 15) continue;
+      const x0 = i * sx, y0 = j * sy, x1 = x0 + sx, y1 = y0 + sy;
+      const T = (p, q) => (level - p) / (q - p || 1e-9);
+      const top    = () => [x0 + sx * T(a, b), y0];
+      const right  = () => [x1, y0 + sy * T(b, c)];
+      const bottom = () => [x0 + sx * T(d, c), y1];
+      const left   = () => [x0, y0 + sy * T(a, d)];
+      const push = (p, q) => { segs.push(p[0], p[1], q[0], q[1]); };
+      switch (k) {
+        case 1: case 14: push(left(), bottom()); break;
+        case 2: case 13: push(bottom(), right()); break;
+        case 3: case 12: push(left(), right()); break;
+        case 4: case 11: push(top(), right()); break;
+        case 6: case 9:  push(top(), bottom()); break;
+        case 7: case 8:  push(left(), top()); break;
+        case 5:  push(left(), top()); push(bottom(), right()); break;
+        case 10: push(left(), bottom()); push(top(), right()); break;
+      }
+    }
+  }
+  return segs;
+}
+
+/* ======================================================================
+   layer painters
+   ====================================================================== */
+function paintBg() {
+  bgX.setTransform(1, 0, 0, 1, 0, 0);
+  bgX.clearRect(0, 0, bgC.width, bgC.height);
+  bgX.scale(DPR, DPR);
+
+  const g = bgX.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#071020'); g.addColorStop(1, '#040a13');
+  bgX.fillStyle = g; bgX.fillRect(0, 0, W, H);
+
+  if (S.shade && S.centres.length) {
+    const sc = document.createElement('canvas');
+    sc.width = GC; sc.height = GR;
+    const sx = sc.getContext('2d'), img = sx.createImageData(GC, GR);
+    const span = Math.max(6, Math.max(pMax - BASE, BASE - pMin));
+    for (let i = 0; i < GC * GR; i++) {
+      const t = Math.max(-1, Math.min(1, (field[i] - BASE) / span));
+      const o = i * 4;
+      if (t < 0) { img.data[o] = 20; img.data[o + 1] = 90 + 60 * (1 + t); img.data[o + 2] = 170; }
+      else       { img.data[o] = 190; img.data[o + 1] = 80 + 60 * (1 - t); img.data[o + 2] = 70; }
+      img.data[o + 3] = Math.min(140, Math.abs(t) * 150);
+    }
+    sx.putImageData(img, 0, 0);
+    bgX.imageSmoothingEnabled = true;
+    bgX.globalAlpha = .62;
+    bgX.drawImage(sc, 0, 0, W, H);
+    bgX.globalAlpha = 1;
+  }
+
+  if (S.grat) {
+    bgX.strokeStyle = 'rgba(120,160,210,.10)';
+    bgX.lineWidth = 1;
+    bgX.font = '10px system-ui, sans-serif';
+    bgX.fillStyle = 'rgba(140,175,215,.34)';
+    /* latitude spacing follows the chart scale: 1° of latitude = 111 km */
+    const spanDeg = (S.domKm / Math.max(aspect, .2)) / 111;
+    const rows = 6;
+    for (let r = 0; r <= rows; r++) {
+      const y = Math.round(H * r / rows) + .5;
+      bgX.beginPath(); bgX.moveTo(0, y); bgX.lineTo(W, y); bgX.stroke();
+      const lv = S.lat + spanDeg * (0.5 - r / rows);
+      if (r < rows) bgX.fillText(lv.toFixed(1) + '°' + (S.hemi > 0 ? 'N' : 'S'), 6, y + 11);
+    }
+    const cols = Math.max(4, Math.round(aspect * 4));
+    for (let c0 = 0; c0 <= cols; c0++) {
+      const x = Math.round(W * c0 / cols) + .5;
+      bgX.beginPath(); bgX.moveTo(x, 0); bgX.lineTo(x, H); bgX.stroke();
+    }
+  }
+  bgDirty = false;
+}
+
+function frontPath(x2, pts, close) {
+  x2.beginPath();
+  if (pts.length < 2) { if (pts.length) { x2.moveTo(pts[0].x * W, pts[0].y * H); } return; }
+  x2.moveTo(pts[0].x * W, pts[0].y * H);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1x = (p1.x + (p2.x - p0.x) / 6) * W, c1y = (p1.y + (p2.y - p0.y) / 6) * H;
+    const c2x = (p2.x - (p3.x - p1.x) / 6) * W, c2y = (p2.y - (p3.y - p1.y) / 6) * H;
+    x2.bezierCurveTo(c1x, c1y, c2x, c2y, p2.x * W, p2.y * H);
+  }
+  if (close) x2.closePath();
+}
+
+function samplePath(pts, step) {
+  const out = [];
+  if (pts.length < 2) return out;
+  let carry = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i].x * W, ay = pts[i].y * H, bx = pts[i + 1].x * W, by = pts[i + 1].y * H;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < .001) continue;
+    let d = carry;
+    while (d < len) {
+      const t = d / len;
+      out.push({ x: ax + (bx - ax) * t, y: ay + (by - ay) * t, a: Math.atan2(by - ay, bx - ax) });
+      d += step;
+    }
+    carry = d - len;
+  }
+  return out;
+}
+
+function drawFront(x2, fr, ghost) {
+  const col = fr.type === 'cold' ? '#38bdf8' : fr.type === 'warm' ? '#fb7185'
+            : fr.type === 'occluded' ? '#c084fc' : '#9aa7bd';
+  x2.save();
+  x2.lineCap = 'round'; x2.lineJoin = 'round';
+  x2.globalAlpha = ghost ? .55 : 1;
+  x2.strokeStyle = col; x2.lineWidth = 3;
+  x2.shadowColor = col; x2.shadowBlur = ghost ? 0 : 7;
+  frontPath(x2, fr.pts, false);
+  x2.stroke();
+  x2.shadowBlur = 0;
+
+  const marks = samplePath(fr.pts, isTouch ? 54 : 46);
+  marks.forEach((m, i) => {
+    const alt = fr.type === 'stationary' || fr.type === 'occluded' ? (i % 2 === 0 ? 1 : -1) : 1;
+    const kind = fr.type === 'cold' ? 'tri' : fr.type === 'warm' ? 'arc'
+               : fr.type === 'occluded' ? (i % 2 ? 'arc' : 'tri') : (i % 2 ? 'arc' : 'tri');
+    const c2 = fr.type === 'stationary' ? (alt > 0 ? '#38bdf8' : '#fb7185') : col;
+    x2.save();
+    x2.translate(m.x, m.y); x2.rotate(m.a);
+    x2.fillStyle = c2; x2.strokeStyle = c2; x2.lineWidth = 2.4;
+    const s = 9 * alt;
+    if (kind === 'tri') {
+      x2.beginPath(); x2.moveTo(-9, 0); x2.lineTo(9, 0); x2.lineTo(0, -s); x2.closePath(); x2.fill();
+    } else {
+      x2.beginPath(); x2.arc(0, 0, 8, alt > 0 ? Math.PI : 0, alt > 0 ? 0 : Math.PI); x2.stroke();
+    }
+    x2.restore();
+  });
+  x2.restore();
+}
+
+function barb(x2, px, py, wx, wy, sp) {
+  const kt = sp * 1.94384;
+  if (kt < 2) {
+    x2.beginPath(); x2.arc(px, py, 3.4, 0, 6.2832); x2.stroke(); return;
+  }
+  const ang = Math.atan2(wy, wx);
+  x2.save();
+  x2.translate(px, py);
+  x2.rotate(ang + Math.PI);          // staff points into the wind
+  const L = 22;
+  x2.beginPath(); x2.moveTo(0, 0); x2.lineTo(L, 0); x2.stroke();
+  let rem = Math.round(kt / 5) * 5, pos = L;
+  const side = -1;
+  while (rem >= 50 && pos > 4) {
+    x2.beginPath(); x2.moveTo(pos, 0); x2.lineTo(pos - 6, side * 9); x2.lineTo(pos - 6, 0); x2.closePath(); x2.fill();
+    rem -= 50; pos -= 8;
+  }
+  while (rem >= 10 && pos > 2) {
+    x2.beginPath(); x2.moveTo(pos, 0); x2.lineTo(pos - 3.4, side * 9); x2.stroke();
+    rem -= 10; pos -= 5;
+  }
+  if (rem >= 5 && pos > 2) {
+    const q = pos === L ? pos - 5 : pos;
+    x2.beginPath(); x2.moveTo(q, 0); x2.lineTo(q - 1.8, side * 5); x2.stroke();
+  }
+  x2.restore();
+}
+
+function paintFg() {
+  fgX.setTransform(1, 0, 0, 1, 0, 0);
+  fgX.clearRect(0, 0, fgC.width, fgC.height);
+  fgX.scale(DPR, DPR);
+
+  /* isobars */
+  if (S.centres.length) {
+    const iv = IVALS[S.ivalIdx];
+    const lo = Math.ceil((pMin + .001) / iv) * iv, hi = Math.floor((pMax - .001) / iv) * iv;
+    const nLev = Math.max(0, Math.round((hi - lo) / iv) + 1);
+    if (nLev <= 260) {
+      for (let L = lo; L <= hi + 1e-6; L += iv) {
+        const segs = contour(L);
+        if (!segs.length) continue;
+        const major = Math.abs(L - BASE) < 1e-6;
+        fgX.strokeStyle = major ? 'rgba(255,255,255,.72)'
+          : L > BASE ? 'rgba(255,170,150,.52)' : 'rgba(150,205,255,.52)';
+        fgX.lineWidth = major ? 2 : 1.25;
+        fgX.beginPath();
+        for (let i = 0; i < segs.length; i += 4) {
+          fgX.moveTo(segs[i], segs[i + 1]); fgX.lineTo(segs[i + 2], segs[i + 3]);
+        }
+        fgX.stroke();
+        /* label a couple of spots per level */
+        const n = segs.length / 4;
+        const stride = Math.max(1, Math.floor(n / 2));
+        fgX.font = '600 10.5px system-ui, sans-serif';
+        fgX.textAlign = 'center'; fgX.textBaseline = 'middle';
+        for (let s = Math.floor(stride / 2); s < n; s += stride) {
+          const i = s * 4, x = segs[i], y = segs[i + 1];
+          if (x < 26 || x > W - 26 || y < 18 || y > H - 18) continue;
+          const a = Math.atan2(segs[i + 3] - segs[i + 1], segs[i + 2] - segs[i]);
+          fgX.save();
+          fgX.translate(x, y);
+          fgX.rotate(Math.abs(a) > Math.PI / 2 ? a + Math.PI : a);
+          const t = String(Math.round(L));
+          fgX.fillStyle = 'rgba(6,11,20,.92)';
+          const w = fgX.measureText(t).width + 6;
+          fgX.fillRect(-w / 2, -7, w, 14);
+          fgX.fillStyle = major ? '#fff' : (L > BASE ? '#ffc9bc' : '#bfe2ff');
+          fgX.fillText(t, 0, .5);
+          fgX.restore();
+        }
+      }
+    }
+  }
+
+  /* barbs */
+  if (S.barbs && S.centres.length) {
+    const step = isTouch ? 96 : 78;
+    fgX.strokeStyle = 'rgba(235,245,255,.62)';
+    fgX.fillStyle = 'rgba(235,245,255,.62)';
+    fgX.lineWidth = 1.4; fgX.lineCap = 'round';
+    for (let y = step * .7; y < H; y += step) {
+      for (let x = step * .7; x < W; x += step) {
+        const w = windAt(x / W, y / H);
+        if (w.sp < .4) continue;
+        barb(fgX, x, y, w.x, w.y, w.sp);
+      }
+    }
+  }
+
+  /* fronts */
+  S.fronts.forEach(f => drawFront(fgX, f, false));
+
+  /* pressure centres */
+  S.centres.forEach((c, i) => {
+    const x = c.x * W, y = c.y * H, low = c.amp < 0;
+    const col = low ? '#7dd3fc' : '#fca5a5';
+    fgX.save();
+    if (i === sel) {
+      fgX.strokeStyle = 'rgba(251,191,36,.9)'; fgX.lineWidth = 1.6;
+      fgX.setLineDash([4, 4]);
+      fgX.beginPath(); fgX.arc(x, y, 26, 0, 6.2832); fgX.stroke();
+      fgX.setLineDash([]);
+      fgX.strokeStyle = 'rgba(251,191,36,.35)';
+      fgX.beginPath(); fgX.arc(x, y, c.sig * H, 0, 6.2832); fgX.stroke();
+    }
+    fgX.textAlign = 'center'; fgX.textBaseline = 'middle';
+    fgX.font = '800 30px system-ui, sans-serif';
+    fgX.fillStyle = 'rgba(4,9,17,.75)';
+    fgX.fillText(low ? 'L' : 'H', x + 1.5, y + 1.5);
+    fgX.fillStyle = col;
+    fgX.shadowColor = col; fgX.shadowBlur = 16;
+    fgX.fillText(low ? 'L' : 'H', x, y);
+    fgX.shadowBlur = 0;
+    fgX.font = '600 11px system-ui, sans-serif';
+    fgX.fillStyle = 'rgba(232,238,247,.92)';
+    fgX.fillText(Math.round(BASE + c.amp) + '', x, y + 22);
+    fgX.restore();
+  });
+
+  /* pinned stations */
+  S.stations.forEach((st, i) => {
+    const x = st.x * W, y = st.y * H;
+    const w = windAt(st.x, st.y);
+    fgX.save();
+    fgX.strokeStyle = '#fbbf24'; fgX.fillStyle = 'rgba(251,191,36,.9)'; fgX.lineWidth = 1.5;
+    fgX.beginPath(); fgX.arc(x, y, 4.5, 0, 6.2832); fgX.stroke();
+    barb(fgX, x, y, w.x, w.y, w.sp);
+    fgX.font = '600 10.5px system-ui, sans-serif';
+    fgX.textAlign = 'left'; fgX.textBaseline = 'top';
+    fgX.fillText(String.fromCharCode(65 + i) + '  ' + pressureAt(st.x, st.y).toFixed(1), x + 8, y + 6);
+    fgX.restore();
+  });
+
+  fgDirty = false;
+}
+
+/* ======================================================================
+   streamline particles
+   ====================================================================== */
+let parts = [];
+function seedParts() {
+  const n = isTouch ? 520 : 1250;
+  parts = new Array(n);
+  for (let i = 0; i < n; i++) parts[i] = { x: Math.random(), y: Math.random(), life: Math.random() * 140 | 0 };
+}
+function stepParts(dt) {
+  fxX.setTransform(1, 0, 0, 1, 0, 0);
+  fxX.globalCompositeOperation = 'destination-out';
+  fxX.fillStyle = 'rgba(0,0,0,.055)';
+  fxX.fillRect(0, 0, fxC.width, fxC.height);
+  fxX.globalCompositeOperation = 'source-over';
+  fxX.scale(DPR, DPR);
+  if (!S.flow || !S.centres.length) return;
+
+  fxX.lineWidth = 1.25; fxX.lineCap = 'round';
+  /* real wind, time-lapsed: ~50 kt crosses the chart in about ten seconds */
+  const k = (dt / 1000) * 12000 / (S.domKm * 1000);
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const w = windAt(p.x, p.y);
+    if (w.sp < .05) { p.life = 0; }
+    const nx = p.x + w.x * k, ny = p.y + w.y * k * aspect;
+    const t = Math.min(1, w.sp / 38);
+    fxX.strokeStyle = 'rgba(' + Math.round(130 + 125 * t) + ',' + Math.round(205 - 35 * t) + ',' + Math.round(255 - 140 * t) + ',' + (0.22 + 0.55 * t) + ')';
+    fxX.beginPath(); fxX.moveTo(p.x * W, p.y * H); fxX.lineTo(nx * W, ny * H); fxX.stroke();
+    p.x = nx; p.y = ny; p.life--;
+    if (p.life <= 0 || p.x < -.02 || p.x > 1.02 || p.y < -.02 || p.y > 1.02) {
+      p.x = Math.random(); p.y = Math.random(); p.life = 90 + Math.random() * 110 | 0;
+    }
+  }
+}
+
+/* ======================================================================
+   render loop
+   ====================================================================== */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(48, now - last); last = now;
+  if (bgDirty) paintBg();
+  if (fgDirty) paintFg();
+  if (running) stepParts(dt);
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(bgC, 0, 0);
+  ctx.drawImage(fxC, 0, 0);
+  ctx.drawImage(fgC, 0, 0);
+
+  ctx.save();
+  ctx.scale(DPR, DPR);
+  if (draft && draft.pts.length) {
+    drawFront(ctx, draft, true);
+    ctx.fillStyle = '#fbbf24';
+    draft.pts.forEach(p => { ctx.beginPath(); ctx.arc(p.x * W, p.y * H, 3, 0, 6.2832); ctx.fill(); });
+  }
+  if (pointer.on && mode === 'probe') {
+    ctx.strokeStyle = 'rgba(251,191,36,.8)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(pointer.x * W, pointer.y * H, 8, 0, 6.2832); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(pointer.x * W - 14, pointer.y * H); ctx.lineTo(pointer.x * W + 14, pointer.y * H);
+    ctx.moveTo(pointer.x * W, pointer.y * H - 14); ctx.lineTo(pointer.x * W, pointer.y * H + 14);
+    ctx.stroke();
+  }
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+
+/* ======================================================================
+   readout
+   ====================================================================== */
+const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const el = id => document.getElementById(id);
+function updateProbe() {
+  const p = pressureAt(pointer.x, pointer.y), w = windAt(pointer.x, pointer.y);
+  el('pvPress').textContent = p.toFixed(1) + ' hPa';
+  el('pvWind').textContent = (w.sp * 1.94384).toFixed(0) + ' kt';
+  el('pvGeo').textContent = (w.geo * 1.94384).toFixed(0) + ' kt';
+  el('pvGrad').textContent = w.grad.toFixed(1) + ' hPa/100km';
+  if (w.sp < .3) { el('pvDir').textContent = 'calm'; return; }
+  /* meteorological direction = where the wind comes FROM */
+  let deg = (Math.atan2(w.x, -w.y) * 180 / Math.PI + 180) % 360;
+  if (deg < 0) deg += 360;
+  el('pvDir').textContent = COMPASS[Math.round(deg / 22.5) % 16] + ' ' + Math.round(deg) + '°';
+  el('arrow').style.transform = 'rotate(' + (deg + 180) + 'deg)';
+}
+
+let toastT = 0;
+function toast(msg) {
+  const t = el('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1900);
+}
+
+/* ======================================================================
+   resize
+   ====================================================================== */
+function resize() {
+  const r = stage.getBoundingClientRect();
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = Math.max(240, Math.round(r.width)); H = Math.max(200, Math.round(r.height));
+  aspect = W / H;
+  [cv, bgC, fxC, fgC].forEach(c => { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); });
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  buildField(); bgDirty = fgDirty = true;
+}
+
+/* ======================================================================
+   mutation helpers
+   ====================================================================== */
+function touched(opts) {
+  buildField();
+  fgDirty = true;
+  if (!opts || opts.bg !== false) bgDirty = true;
+  updateProbe();
+  autosave();
+}
+function pick(x, y) {
+  let best = -1, bd = 1e9;
+  S.centres.forEach((c, i) => {
+    const d = Math.hypot((c.x - x) * aspect, c.y - y);
+    if (d < bd) { bd = d; best = i; }
+  });
+  return bd * H < (isTouch ? 42 : 30) ? best : -1;
+}
+function selectCentre(i) {
+  sel = i;
+  const n = el('selNote');
+  if (i < 0) { n.textContent = 'No centre selected — tap one on the chart to edit it.'; fgDirty = true; return; }
+  const c = S.centres[i];
+  el('amp').value = Math.round(Math.abs(c.amp));
+  el('sig').value = Math.round(c.sig * 100);
+  el('ampO').textContent = Math.round(Math.abs(c.amp)) + ' hPa';
+  el('sigO').textContent = c.sig.toFixed(2);
+  n.innerHTML = '<b>' + (c.amp < 0 ? 'LOW' : 'HIGH') + '</b> ' + Math.round(BASE + c.amp) + ' hPa selected — sliders edit it live.';
+  fgDirty = true;
+}
+function addCentre(x, y, sign) {
+  const amp = Math.abs(+el('amp').value) * sign;
+  const sig = (+el('sig').value) / 100;
+  S.centres.push({ x, y, amp, sig });
+  selectCentre(S.centres.length - 1);
+  touched();
+}
+
+/* ======================================================================
+   pointer input
+   ====================================================================== */
+function posOf(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+}
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  const p = posOf(e);
+  pointer = { x: p.x, y: p.y, on: true };
+  el('hint').style.opacity = 0;
+
+  if (mode === 'fronts') {
+    if (!draft) draft = { type: frontType, pts: [] };
+    draft.pts.push({ x: p.x, y: p.y });
+    updateProbe();
+    return;
+  }
+  if (mode === 'probe') {
+    if (S.stations.length < 8) { S.stations.push({ x: p.x, y: p.y }); fgDirty = true; autosave(); }
+    updateProbe();
+    return;
+  }
+  const hit = pick(p.x, p.y);
+  if (hit >= 0) { selectCentre(hit); drag = { i: hit, dx: S.centres[hit].x - p.x, dy: S.centres[hit].y - p.y }; }
+  else addCentre(p.x, p.y, placeSign);
+  updateProbe();
+});
+cv.addEventListener('pointermove', e => {
+  const p = posOf(e);
+  pointer = { x: p.x, y: p.y, on: true };
+  if (drag) {
+    const c = S.centres[drag.i];
+    c.x = Math.max(-.1, Math.min(1.1, p.x + drag.dx));
+    c.y = Math.max(-.1, Math.min(1.1, p.y + drag.dy));
+    touched();
+  } else updateProbe();
+});
+const endDrag = () => { if (drag) { drag = null; autosave(); } };
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('pointerleave', () => { pointer.on = false; });
+cv.addEventListener('dblclick', () => { if (mode === 'fronts') finishFront(); });
+cv.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const p = posOf(e), h = pick(p.x, p.y);
+  if (h >= 0) { S.centres.splice(h, 1); selectCentre(-1); touched(); }
+});
+
+function finishFront() {
+  if (draft && draft.pts.length >= 2) { S.fronts.push(draft); toast('Front laid in'); }
+  draft = null; touched({ bg: false });
+}
+
+/* ======================================================================
+   presets
+   ====================================================================== */
+const PRESETS = {
+  cyclone: () => ({
+    lat: 52, fric: .45, dom: 3200,
+    centres: [
+      { x: .42, y: .34, amp: -28, sig: .26 },
+      { x: .84, y: .66, amp: 18, sig: .30 },
+      { x: .12, y: .78, amp: 9, sig: .22 }
+    ],
+    fronts: [
+      { type: 'cold', pts: [{ x: .42, y: .34 }, { x: .38, y: .52 }, { x: .44, y: .70 }, { x: .56, y: .88 }] },
+      { type: 'warm', pts: [{ x: .42, y: .34 }, { x: .58, y: .42 }, { x: .74, y: .46 }] },
+      { type: 'occluded', pts: [{ x: .42, y: .34 }, { x: .30, y: .24 }, { x: .20, y: .12 }] }
+    ]
+  }),
+  block: () => ({
+    lat: 58, fric: .25, dom: 4200,
+    centres: [
+      { x: .5, y: .44, amp: 32, sig: .34 },
+      { x: .08, y: .18, amp: -14, sig: .20 },
+      { x: .92, y: .80, amp: -16, sig: .22 }
+    ],
+    fronts: []
+  }),
+  gale: () => ({
+    lat: 60, fric: .35, dom: 1600,
+    centres: [
+      { x: .36, y: .46, amp: -38, sig: .17 },
+      { x: .80, y: .40, amp: 16, sig: .20 }
+    ],
+    fronts: [
+      { type: 'cold', pts: [{ x: .36, y: .46 }, { x: .32, y: .66 }, { x: .40, y: .86 }] },
+      { type: 'warm', pts: [{ x: .36, y: .46 }, { x: .54, y: .54 }, { x: .70, y: .60 }] }
+    ]
+  }),
+  col: () => ({
+    lat: 44, fric: .5, dom: 3000,
+    centres: [
+      { x: .18, y: .22, amp: 20, sig: .22 },
+      { x: .82, y: .78, amp: 20, sig: .22 },
+      { x: .80, y: .20, amp: -20, sig: .22 },
+      { x: .20, y: .80, amp: -20, sig: .22 }
+    ],
+    fronts: [{ type: 'stationary', pts: [{ x: .34, y: .62 }, { x: .5, y: .5 }, { x: .66, y: .38 }] }]
+  }),
+  twin: () => ({
+    lat: 48, fric: .55, dom: 2600,
+    centres: [
+      { x: .32, y: .40, amp: -24, sig: .18 },
+      { x: .62, y: .58, amp: -20, sig: .16 },
+      { x: .90, y: .22, amp: 14, sig: .18 }
+    ],
+    fronts: [{ type: 'occluded', pts: [{ x: .32, y: .40 }, { x: .47, y: .50 }, { x: .62, y: .58 }] }]
+  }),
+  clear: () => ({ lat: 50, fric: .45, dom: 3200, centres: [], fronts: [] })
+};
+function applyPreset(name) {
+  const p = (PRESETS[name] || PRESETS.clear)();
+  S.centres = p.centres.map(c => ({ ...c }));
+  S.fronts = p.fronts.map(f => ({ type: f.type, pts: f.pts.map(q => ({ ...q })) }));
+  S.lat = p.lat; S.fric = p.fric; S.domKm = p.dom; S.stations = [];
+  draft = null; selectCentre(-1);
+  syncInputs();
+  touched();
+}
+
+/* ======================================================================
+   controls
+   ====================================================================== */
+function syncInputs() {
+  el('lat').value = S.lat; el('latO').textContent = S.lat + '°' + (S.hemi > 0 ? 'N' : 'S');
+  el('fric').value = Math.round(S.fric * 100); el('fricO').textContent = Math.round(S.fric * 100) + '%';
+  el('dom').value = S.domKm; el('domO').textContent = S.domKm + ' km';
+  el('ival').value = S.ivalIdx; el('ivalO').textContent = IVALS[S.ivalIdx] + ' hPa';
+  el('hemi').checked = S.hemi < 0;
+  el('lShade').checked = S.shade; el('lFlow').checked = S.flow;
+  el('lBarb').checked = S.barbs; el('lGrat').checked = S.grat;
+}
+
+document.querySelectorAll('#modes .pill').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('#modes .pill').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+  cv.style.cursor = m === 'probe' ? 'none' : m === 'fronts' ? 'copy' : 'crosshair';
+  if (m !== 'fronts' && draft) finishFront();
+  el('secCentres').style.opacity = m === 'centres' ? 1 : .55;
+  el('secFronts').style.opacity = m === 'fronts' ? 1 : .55;
+}
+
+el('addLow').addEventListener('click', () => {
+  placeSign = -1; el('addLow').setAttribute('aria-pressed', 'true'); el('addHigh').setAttribute('aria-pressed', 'false');
+});
+el('addHigh').addEventListener('click', () => {
+  placeSign = 1; el('addHigh').setAttribute('aria-pressed', 'true'); el('addLow').setAttribute('aria-pressed', 'false');
+});
+el('amp').addEventListener('input', () => {
+  const v = +el('amp').value; el('ampO').textContent = v + ' hPa';
+  if (sel >= 0) { S.centres[sel].amp = Math.sign(S.centres[sel].amp || -1) * v; touched(); }
+});
+el('sig').addEventListener('input', () => {
+  const v = +el('sig').value / 100; el('sigO').textContent = v.toFixed(2);
+  if (sel >= 0) { S.centres[sel].sig = v; touched(); }
+});
+el('delSel').addEventListener('click', () => {
+  if (sel < 0) { toast('Select a centre first'); return; }
+  S.centres.splice(sel, 1); selectCentre(-1); touched();
+});
+el('clearC').addEventListener('click', () => { S.centres = []; S.stations = []; selectCentre(-1); touched(); });
+
+document.querySelectorAll('#secFronts .chip[data-f]').forEach(b => b.addEventListener('click', () => {
+  frontType = b.dataset.f;
+  document.querySelectorAll('#secFronts .chip[data-f]').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+  if (draft) draft.type = frontType;
+  setMode('fronts');
+}));
+el('finF').addEventListener('click', finishFront);
+el('undoF').addEventListener('click', () => {
+  if (draft && draft.pts.length) draft.pts.pop();
+  else if (S.fronts.length) S.fronts.pop();
+  touched({ bg: false });
+});
+el('clrF').addEventListener('click', () => { S.fronts = []; draft = null; touched({ bg: false }); });
+
+el('lat').addEventListener('input', e => { S.lat = +e.target.value; el('latO').textContent = S.lat + '°' + (S.hemi > 0 ? 'N' : 'S'); touched({ bg: false }); });
+el('hemi').addEventListener('change', e => { S.hemi = e.target.checked ? -1 : 1; el('latO').textContent = S.lat + '°' + (S.hemi > 0 ? 'N' : 'S'); touched(); });
+el('fric').addEventListener('input', e => { S.fric = +e.target.value / 100; el('fricO').textContent = e.target.value + '%'; touched({ bg: false }); });
+el('dom').addEventListener('input', e => { S.domKm = +e.target.value; el('domO').textContent = S.domKm + ' km'; touched({ bg: false }); });
+el('ival').addEventListener('input', e => { S.ivalIdx = +e.target.value; el('ivalO').textContent = IVALS[S.ivalIdx] + ' hPa'; touched({ bg: false }); });
+
+el('lShade').addEventListener('change', e => { S.shade = e.target.checked; touched(); });
+el('lFlow').addEventListener('change', e => { S.flow = e.target.checked; autosave(); });
+el('lBarb').addEventListener('change', e => { S.barbs = e.target.checked; touched({ bg: false }); });
+el('lGrat').addEventListener('change', e => { S.grat = e.target.checked; touched(); });
+
+document.querySelectorAll('#presets .chip').forEach(b => b.addEventListener('click', () => {
+  applyPreset(b.dataset.p); toast(b.textContent.replace(/\s+/g, ' ').trim() + ' loaded');
+}));
+
+function setRunning(v) {
+  running = v;
+  el('playBtn').textContent = running ? 'Pause' : 'Play';
+  el('lRun').checked = running;
+}
+el('playBtn').addEventListener('click', () => setRunning(!running));
+el('lRun').addEventListener('change', e => setRunning(e.target.checked));
+el('panelToggle').addEventListener('click', () => el('panel').classList.toggle('open'));
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  const k = e.key.toLowerCase();
+  if (k === '1') setMode('centres');
+  else if (k === '2') setMode('fronts');
+  else if (k === '3') setMode('probe');
+  else if (k === 'l') addCentre(pointer.x, pointer.y, -1);
+  else if (k === 'h') addCentre(pointer.x, pointer.y, 1);
+  else if (k === 'b') { S.barbs = !S.barbs; el('lBarb').checked = S.barbs; touched({ bg: false }); }
+  else if (k === 'g') { S.shade = !S.shade; el('lShade').checked = S.shade; touched(); }
+  else if (k === 'enter') finishFront();
+  else if (k === 'backspace' || k === 'delete') { if (sel >= 0) { S.centres.splice(sel, 1); selectCentre(-1); touched(); } }
+  else if (e.code === 'Space') { e.preventDefault(); setRunning(!running); }
+});
+
+/* ======================================================================
+   export / persistence
+   ====================================================================== */
+function snapshot() {
+  return {
+    v: 1, lat: S.lat, hemi: S.hemi, fric: +S.fric.toFixed(3), dom: S.domKm, ival: S.ivalIdx,
+    shade: S.shade, flow: S.flow, barbs: S.barbs, grat: S.grat,
+    centres: S.centres.map(c => ({ x: +c.x.toFixed(4), y: +c.y.toFixed(4), amp: Math.round(c.amp), sig: +c.sig.toFixed(3) })),
+    fronts: S.fronts.map(f => ({ type: f.type, pts: f.pts.map(p => ({ x: +p.x.toFixed(4), y: +p.y.toFixed(4) })) })),
+    stations: S.stations.map(p => ({ x: +p.x.toFixed(4), y: +p.y.toFixed(4) }))
+  };
+}
+function restore(d) {
+  if (!d || typeof d !== 'object') return false;
+  try {
+    S.lat = Math.min(72, Math.max(12, +d.lat || 50));
+    S.hemi = d.hemi < 0 ? -1 : 1;
+    S.fric = Math.min(1, Math.max(0, +d.fric || 0));
+    S.domKm = Math.min(6000, Math.max(800, +d.dom || 3200));
+    S.ivalIdx = Math.min(3, Math.max(0, d.ival | 0));
+    S.shade = d.shade !== false; S.flow = d.flow !== false;
+    S.barbs = d.barbs !== false; S.grat = d.grat !== false;
+    S.centres = (d.centres || []).slice(0, 24).map(c => ({
+      x: +c.x || 0, y: +c.y || 0,
+      amp: Math.max(-60, Math.min(60, +c.amp || 0)),
+      sig: Math.max(.04, Math.min(.8, +c.sig || .2))
+    }));
+    S.fronts = (d.fronts || []).slice(0, 24).map(f => ({
+      type: ['cold', 'warm', 'occluded', 'stationary'].includes(f.type) ? f.type : 'cold',
+      pts: (f.pts || []).slice(0, 60).map(p => ({ x: +p.x || 0, y: +p.y || 0 }))
+    })).filter(f => f.pts.length > 1);
+    S.stations = (d.stations || []).slice(0, 8).map(p => ({ x: +p.x || 0, y: +p.y || 0 }));
+    selectCentre(-1); syncInputs(); touched();
+    return true;
+  } catch (err) { return false; }
+}
+
+const b64e = s => btoa(String.fromCharCode.apply(null, Array.from(new TextEncoder().encode(s))));
+const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
+
+function download(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 400);
+}
+
+function exportPNG() {
+  const out = document.createElement('canvas');
+  const pad = 54 * DPR;
+  out.width = cv.width; out.height = cv.height + pad;
+  const o = out.getContext('2d');
+  o.fillStyle = '#05080f'; o.fillRect(0, 0, out.width, out.height);
+  o.drawImage(bgC, 0, 0); o.drawImage(fxC, 0, 0); o.drawImage(fgC, 0, 0);
+  o.save(); o.scale(DPR, DPR);
+  const yb = cv.height / DPR;
+  o.fillStyle = '#070d18'; o.fillRect(0, yb, W, 54);
+  o.strokeStyle = '#1d2b40'; o.beginPath(); o.moveTo(0, yb + .5); o.lineTo(W, yb + .5); o.stroke();
+  o.fillStyle = '#e8eef7'; o.font = '700 15px system-ui, sans-serif'; o.textBaseline = 'middle';
+  o.fillText('ISOBAR — SURFACE ANALYSIS', 16, yb + 20);
+  o.fillStyle = '#8da2bd'; o.font = '12px system-ui, sans-serif';
+  const lows = S.centres.filter(c => c.amp < 0).length, highs = S.centres.length - lows;
+  o.fillText(
+    IVALS[S.ivalIdx] + ' hPa isobars · ' + S.lat + '°' + (S.hemi > 0 ? 'N' : 'S') +
+    ' · ' + S.domKm + ' km across · ' + lows + ' low' + (lows === 1 ? '' : 's') +
+    ', ' + highs + ' high' + (highs === 1 ? '' : 's') + ' · ' + S.fronts.length + ' fronts',
+    16, yb + 38);
+  o.textAlign = 'right';
+  o.fillText(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC', W - 16, yb + 29);
+  o.restore();
+  out.toBlob(b => {
+    if (!b) { toast('PNG export failed'); return; }
+    download(b, 'isobar-chart-' + Date.now() + '.png');
+    toast('PNG saved (' + Math.round(b.size / 1024) + ' KB)');
+  }, 'image/png');
+}
+el('pngBtn').addEventListener('click', exportPNG);
+el('pngBtn2').addEventListener('click', exportPNG);
+
+el('jsonBtn').addEventListener('click', () => {
+  const txt = JSON.stringify(snapshot(), null, 2);
+  download(new Blob([txt], { type: 'application/json' }), 'isobar-chart.json');
+  toast('Chart JSON saved');
+});
+
+el('linkBtn').addEventListener('click', async () => {
+  const hash = '#c=' + b64e(JSON.stringify(snapshot()));
+  const url = location.origin + location.pathname + hash;
+  history.replaceState(null, '', hash);
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Share link copied');
+  } catch (err) {
+    toast('Link is in the address bar');
+  }
+});
+
+function readStore() {
+  try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '[]'); } catch (e) { return []; }
+}
+function writeStore(a) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(a.slice(0, 12))); } catch (e) { /* quota */ }
+}
+function renderSaves() {
+  const box = el('saveList'); box.innerHTML = '';
+  readStore().forEach((s, i) => {
+    const d = document.createElement('div'); d.className = 'saveItem';
+    const n = document.createElement('span'); n.textContent = s.name; d.appendChild(n);
+    const load = document.createElement('button'); load.textContent = 'Load'; load.title = 'Load this chart';
+    load.addEventListener('click', () => { if (restore(s.data)) toast('"' + s.name + '" loaded'); });
+    const del = document.createElement('button'); del.textContent = '✕'; del.title = 'Delete';
+    del.addEventListener('click', () => { const a = readStore(); a.splice(i, 1); writeStore(a); renderSaves(); });
+    d.appendChild(load); d.appendChild(del); box.appendChild(d);
+  });
+  if (!readStore().length) {
+    const p = document.createElement('p'); p.className = 'note';
+    p.textContent = 'Saved charts live in this browser only.'; box.appendChild(p);
+  }
+}
+el('saveBtn').addEventListener('click', () => {
+  const name = (el('saveName').value || '').trim() || ('Chart ' + (readStore().length + 1));
+  const a = readStore(); a.unshift({ name, data: snapshot() });
+  writeStore(a); el('saveName').value = ''; renderSaves(); toast('Saved "' + name + '"');
+});
+
+let autoT = 0;
+function autosave() {
+  clearTimeout(autoT);
+  autoT = setTimeout(() => {
+    try { localStorage.setItem(AUTO_KEY, JSON.stringify(snapshot())); } catch (e) { /* ignore */ }
+  }, 450);
+}
+
+/* ======================================================================
+   boot
+   ====================================================================== */
+addEventListener('resize', () => { resize(); });
+resize();
+seedParts();
+setMode('centres');
+
+let booted = false;
+if (location.hash.startsWith('#c=')) {
+  try { booted = restore(JSON.parse(b64d(location.hash.slice(3)))); } catch (e) { booted = false; }
+}
+if (!booted) {
+  try {
+    const a = localStorage.getItem(AUTO_KEY);
+    if (a) booted = restore(JSON.parse(a));
+  } catch (e) { booted = false; }
+}
+if (!booted) applyPreset('cyclone');
+else { syncInputs(); touched(); }
+
+renderSaves();
+updateProbe();
+setTimeout(() => { const h = el('hint'); if (h) h.style.opacity = 0; }, 7000);
+requestAnimationFrame(frame);
+
+/* expose a tiny handle for self-tests */
+window.__isobar = {
+  state: S,
+  pressureAt, windAt, snapshot, restore, exportPNG,
+  counts: () => ({ centres: S.centres.length, fronts: S.fronts.length, parts: parts.length })
+};
+})();
+</script>
+</body>
+</html>
