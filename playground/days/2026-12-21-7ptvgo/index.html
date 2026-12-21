@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ebru — Paper Marbling Atelier</title>
+<meta name="description" content="Float ink on size, then rake, comb and swirl it with exact area-preserving maps. Save the sheet as PNG, the recipe as JSON, the whole tray as a link.">
+<style>
+  :root{
+    --bg:#0c0a09; --bg2:#141110; --ink:#f4ece1; --dim:#a79b8b; --line:#2a2320;
+    --acc:#e0a352; --acc2:#6fb6c9; --panel:rgba(16,13,12,.9);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0}
+  body{
+    background:radial-gradient(1200px 700px at 50% -10%,#1b1614,var(--bg)) fixed;
+    color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    overflow:hidden;overscroll-behavior:none;
+  }
+  #app{position:fixed;inset:0;display:flex;flex-direction:column}
+
+  /* top bar */
+  #bar{display:flex;align-items:center;gap:10px;padding:8px 12px;flex:0 0 auto;z-index:8;
+    background:linear-gradient(180deg,#171311,#100d0c);border-bottom:1px solid var(--line)}
+  #brand{display:flex;align-items:baseline;gap:8px;margin-right:2px}
+  #brand b{font-size:15px;letter-spacing:.18em;text-transform:uppercase}
+  #brand span{font-size:11px;color:var(--dim);letter-spacing:.03em}
+  .pills{display:flex;background:#1a1512;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+  .pill{border:0;background:transparent;color:var(--dim);font:600 12px/1 system-ui,sans-serif;
+    padding:7px 11px;border-radius:999px;cursor:pointer;transition:.16s;white-space:nowrap}
+  .pill[aria-pressed="true"]{background:#33261a;color:#ffdca8;box-shadow:0 1px 0 #4a3722 inset}
+  .pill:hover{color:#e9d9c2}
+  .spacer{flex:1}
+  .btn{border:1px solid var(--line);background:#1a1512;color:var(--ink);font:600 12px/1 system-ui,sans-serif;
+    padding:8px 11px;border-radius:9px;cursor:pointer;transition:.16s;white-space:nowrap}
+  .btn:hover{background:#241c17;border-color:#4a3a2c}
+  .btn:disabled{opacity:.4;cursor:default}
+  .btn.go{background:#33261a;border-color:#5a4228;color:#ffd79a}
+  #panelToggle{display:none}
+
+  /* stage */
+  #stage{position:relative;flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;padding:12px 268px 12px 12px}
+  #wrap{position:relative;box-shadow:0 24px 70px rgba(0,0,0,.6),0 0 0 1px #2b2420;border-radius:4px;overflow:hidden}
+  #cv{display:block;touch-action:none;cursor:crosshair}
+  #guide{position:absolute;inset:0;pointer-events:none}
+
+  /* panel */
+  #panel{position:absolute;right:12px;top:12px;width:244px;max-height:calc(100% - 24px);overflow:auto;
+    background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:14px;
+    padding:12px;box-shadow:0 18px 50px rgba(0,0,0,.55);z-index:6}
+  #panel h4{margin:0 0 7px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:700}
+  #panel h4:not(:first-child){margin-top:14px}
+  .row{display:flex;align-items:center;gap:8px;margin:7px 0}
+  .row label{flex:0 0 58px;font-size:11px;color:var(--dim)}
+  .row input[type=range]{flex:1;min-width:0;accent-color:var(--acc);height:18px}
+  .row output{flex:0 0 40px;text-align:right;font-size:11px;color:#dcc9ae;font-variant-numeric:tabular-nums}
+  .swatches{display:flex;flex-wrap:wrap;gap:6px}
+  .sw{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;transition:.14s;
+    box-shadow:0 2px 6px rgba(0,0,0,.4)}
+  .sw[aria-pressed="true"]{border-color:#fff;transform:scale(1.08)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .mini{border:1px solid var(--line);background:#1a1512;color:#e4d6c2;font:600 11px/1 system-ui,sans-serif;
+    padding:8px 6px;border-radius:8px;cursor:pointer;transition:.16s}
+  .mini:hover{background:#271e18;border-color:#51402f}
+  .hint{font-size:10.5px;color:#8a7f70;line-height:1.5;margin-top:10px}
+
+  /* status */
+  #status{position:absolute;left:12px;bottom:12px;background:var(--panel);backdrop-filter:blur(10px);
+    border:1px solid var(--line);border-radius:11px;padding:7px 10px;font-size:11px;color:#c9b9a4;
+    font-variant-numeric:tabular-nums;pointer-events:none;z-index:5;display:flex;gap:12px}
+  #status b{color:var(--acc);font-weight:700}
+  #toast{position:absolute;left:50%;bottom:16px;transform:translate(-50%,16px);background:#2b2018;border:1px solid #58422b;
+    color:#ffdfae;padding:9px 14px;border-radius:999px;font-size:12px;font-weight:600;opacity:0;transition:.26s;
+    pointer-events:none;z-index:9;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+  #toast.on{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:820px){
+    #brand span{display:none}
+    #panelToggle{display:inline-block}
+    #bar{flex-wrap:wrap;gap:6px;padding:7px 8px}
+    #tools{order:3;width:100%;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+    #tools::-webkit-scrollbar{display:none}
+    #bar .btn{padding:8px 9px}
+    #panel{right:8px;top:8px;left:8px;width:auto;max-height:66%;display:none}
+    #panel.open{display:block}
+    .pill{padding:7px 9px;font-size:11.5px}
+    #stage{padding:6px}
+    #wrap{box-shadow:0 12px 36px rgba(0,0,0,.55),0 0 0 1px #2b2420}
+    #status{font-size:10px;padding:6px 8px;left:8px;bottom:8px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <div id="brand"><b>Ebru</b><span>paper marbling atelier</span></div>
+    <div class="pills" id="tools" role="group" aria-label="Tool">
+      <button class="pill" data-tool="drop" aria-pressed="true">Ink</button>
+      <button class="pill" data-tool="stylus" aria-pressed="false">Stylus</button>
+      <button class="pill" data-tool="comb" aria-pressed="false">Comb</button>
+      <button class="pill" data-tool="wave" aria-pressed="false">Wavy rake</button>
+      <button class="pill" data-tool="vortex" aria-pressed="false">Vortex</button>
+    </div>
+    <span class="spacer"></span>
+    <button class="btn" id="undo" title="Undo (U)">Undo</button>
+    <button class="btn" id="redo" title="Redo (R)">Redo</button>
+    <button class="btn" id="clear" title="Clear tray">Clear</button>
+    <button class="btn go" id="png" title="Export PNG">PNG</button>
+    <button class="btn" id="panelToggle">Tray</button>
+  </div>
+
+  <div id="stage">
+    <div id="wrap">
+      <canvas id="cv"></canvas>
+      <canvas id="guide"></canvas>
+    </div>
+
+    <div id="panel">
+      <h4>Ink</h4>
+      <div class="swatches" id="sw"></div>
+      <div class="row"><label for="size">Drop</label><input type="range" id="size" min="12" max="150" value="62"><output id="sizeV">62</output></div>
+
+      <h4>Rake</h4>
+      <div class="row"><label for="amp">Pull</label><input type="range" id="amp" min="10" max="260" value="110"><output id="ampV">110</output></div>
+      <div class="row"><label for="decay">Reach</label><input type="range" id="decay" min="8" max="180" value="48"><output id="decayV">48</output></div>
+      <div class="row"><label for="teeth">Teeth</label><input type="range" id="teeth" min="1" max="40" value="14"><output id="teethV">14</output></div>
+      <div class="row"><label for="gap">Spacing</label><input type="range" id="gap" min="8" max="120" value="46"><output id="gapV">46</output></div>
+      <div class="row"><label for="wamp">Wave</label><input type="range" id="wamp" min="0" max="120" value="44"><output id="wampV">44</output></div>
+      <div class="row"><label for="wlen">Period</label><input type="range" id="wlen" min="60" max="600" value="230"><output id="wlenV">230</output></div>
+
+      <h4>Recipes</h4>
+      <div class="grid2">
+        <button class="mini" data-recipe="stone">Stone</button>
+        <button class="mini" data-recipe="nonpareil">Nonpareil</button>
+        <button class="mini" data-recipe="gelgit">Gel-git</button>
+        <button class="mini" data-recipe="bouquet">Bouquet</button>
+        <button class="mini" data-recipe="spanish">Spanish wave</button>
+        <button class="mini" data-recipe="feather">Feather</button>
+      </div>
+
+      <h4>Palette &amp; paper</h4>
+      <div class="grid2" id="palettes"></div>
+      <div class="row" style="margin-top:8px"><label for="grain">Grain</label><input type="range" id="grain" min="0" max="100" value="38"><output id="grainV">38</output></div>
+
+      <h4>Sheet</h4>
+      <div class="grid2">
+        <button class="mini" id="share">Copy link</button>
+        <button class="mini" id="save">Save .json</button>
+        <button class="mini" id="loadBtn">Load .json</button>
+        <button class="mini" id="png2">Export PNG</button>
+      </div>
+      <input type="file" id="file" accept="application/json,.json" hidden>
+      <p class="hint">Drag with <b>Ink</b> to float a stone pattern. Rakes and the stylus apply on release; the vortex twists from where you press. Every stroke is an exact area-preserving map, so the ink never loses its volume — same as a real tray.</p>
+    </div>
+
+    <div id="status">
+      <span>strokes <b id="nOps">0</b></span>
+      <span>vertices <b id="nPts">0</b></span>
+      <span>draw <b id="ms">0</b>ms</span>
+    </div>
+    <div id="toast"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ------------------------------------------------------------------ *
+ * Ebru — paper marbling atelier
+ * Ink lives as closed polygons. Every tool is an area-preserving map
+ * applied to every vertex on the tray, so ink volume is conserved:
+ *   drop   P' = C + (P-C)·sqrt(1 + r²/|P-C|²)
+ *   tine   P' = P + u·α·exp(-|d|/λ)        (shear ⊥ to the tine line)
+ *   vortex P' = C + Rot(θ·exp(-|P-C|/λ))·(P-C)
+ * ------------------------------------------------------------------ */
+
+const SHEET_W = 1200, SHEET_H = 900;      // logical tray, shares reproduce exactly
+const MAX_SEG = 2.6, MAX_PTS = 7000, MAX_TOTAL = 320000;
+
+const PALETTES = {
+  'Turkish':    ['#1d2b4a','#c0392b','#e0a352','#15756b','#f4ece1','#2f2a28'],
+  'Suminagashi':['#101317','#2b3a52','#5d7389','#9fb1c0','#d7dee4','#f2f4f6'],
+  'Peacock':    ['#06364a','#0e7490','#22c1b3','#a3e635','#f59e0b','#fde68a'],
+  'Orchard':    ['#3f1d2e','#8f2d56','#d81e5b','#f0a202','#118ab2','#fdf0d5'],
+  'Ash':        ['#0b0b0c','#3a3a3d','#6d6a66','#a39d93','#d6cfc3','#f6f1e7'],
+  'Neon':       ['#120b22','#5b21b6','#d946ef','#22d3ee','#a3e635','#fff1f2']
+};
+const PAPERS = {'Turkish':'#f3ece0','Suminagashi':'#faf8f3','Peacock':'#0b1418','Orchard':'#fdf6ea','Ash':'#efe9dd','Neon':'#0a0712'};
+
+const S = {
+  tool:'drop', paletteName:'Turkish', ci:1, size:62,
+  amp:110, decay:48, teeth:14, gap:46, wamp:44, wlen:230, grain:38,
+  ops:[], redo:[], polys:[], seed:1
+};
+
+/* ---------- elements ---------- */
+const $ = (id)=>document.getElementById(id);
+const cv=$('cv'), ctx=cv.getContext('2d',{alpha:false});
+const gv=$('guide'), gx=gv.getContext('2d');
+const wrap=$('wrap'), stage=$('stage');
+let view={s:1,ox:0,oy:0,dpr:1};
+
+/* ---------- helpers ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('on'),1700);}
+const pal = ()=>PALETTES[S.paletteName];
+
+/* ---------- geometry: the maps ---------- */
+function makeCircle(cx,cy,r){
+  const n=Math.max(48,Math.min(720,Math.round(r*2.2)));
+  const pts=new Array(n*2);
+  for(let i=0;i<n;i++){const a=i/n*Math.PI*2;pts[2*i]=cx+Math.cos(a)*r;pts[2*i+1]=cy+Math.sin(a)*r;}
+  return pts;
+}
+function dropMap(pts,cx,cy,r){
+  const r2=r*r;
+  for(let i=0;i<pts.length;i+=2){
+    const dx=pts[i]-cx, dy=pts[i+1]-cy;
+    const d2=dx*dx+dy*dy;
+    if(d2<1e-9){pts[i]=cx+r;pts[i+1]=cy;continue;}
+    const f=Math.sqrt(1+r2/d2);
+    pts[i]=cx+dx*f; pts[i+1]=cy+dy*f;
+  }
+}
+function tineMap(pts,ux,uy,px,py,amp,decay,wamp,wlen){
+  const nx=-uy, ny=ux, inv=1/Math.max(4,decay), k=wlen>0?(Math.PI*2/wlen):0;
+  for(let i=0;i<pts.length;i+=2){
+    const dx=pts[i]-px, dy=pts[i+1]-py;
+    let d=dx*nx+dy*ny;
+    if(wamp){ d-= wamp*Math.sin((dx*ux+dy*uy)*k); }
+    const f=amp*Math.exp(-Math.abs(d)*inv);
+    pts[i]+=ux*f; pts[i+1]+=uy*f;
+  }
+}
+function vortexMap(pts,cx,cy,theta,decay){
+  const inv=1/Math.max(6,decay);
+  for(let i=0;i<pts.length;i+=2){
+    const dx=pts[i]-cx, dy=pts[i+1]-cy;
+    const a=theta*Math.exp(-Math.hypot(dx,dy)*inv);
+    if(Math.abs(a)<1e-5) continue;
+    const s=Math.sin(a), c=Math.cos(a);
+    pts[i]=cx+dx*c-dy*s; pts[i+1]=cy+dx*s+dy*c;
+  }
+}
+/* keep outlines smooth as they stretch, and bounded as they shrink */
+function resample(poly,budget){
+  const pts=poly.pts, n=pts.length>>1;
+  if(n<3) return;
+  const out=[];
+  let lx=pts[0], ly=pts[1];
+  out.push(lx,ly);
+  for(let i=1;i<=n;i++){
+    const j=i%n, x=pts[2*j], y=pts[2*j+1];
+    const dx=x-lx, dy=y-ly, len=Math.hypot(dx,dy);
+    if(len<0.7 && i<n) continue;            // decimate dense runs
+    if(len>MAX_SEG && out.length>>1 < budget){
+      const k=Math.min(10,Math.ceil(len/MAX_SEG)-1);
+      for(let s=1;s<=k;s++) out.push(lx+dx*s/(k+1), ly+dy*s/(k+1));
+    }
+    if(i<n) out.push(x,y);
+    lx=x; ly=y;
+  }
+  poly.pts=out;
+}
+function totalPts(){let t=0;for(const p of S.polys)t+=p.pts.length>>1;return t;}
+
+/* ---------- op application ---------- */
+function applyOp(op){
+  const P=S.polys;
+  if(op.t==='d'){
+    for(const p of P) dropMap(p.pts,op.x,op.y,op.r);
+    P.push({c:op.c,pts:makeCircle(op.x,op.y,op.r)});
+  }else if(op.t==='l'){
+    for(const p of P) tineMap(p.pts,op.ux,op.uy,op.x,op.y,op.a,op.k,op.w||0,op.wl||230);
+  }else if(op.t==='v'){
+    for(const p of P) vortexMap(p.pts,op.x,op.y,op.th,op.k);
+  }
+  const budget=totalPts()>MAX_TOTAL?0:MAX_PTS;
+  for(const p of P) resample(p,budget);
+}
+function rebuild(){
+  S.polys=[];
+  for(const op of S.ops) applyOp(op);
+}
+function pushOps(list){
+  for(const op of list){S.ops.push(op);applyOp(op);}
+  S.redo.length=0;
+  autosave(); render(); syncButtons();
+}
+
+/* ---------- comb = a row of parallel tines ---------- */
+function combOps(x0,y0,x1,y1,wavy){
+  const dx=x1-x0, dy=y1-y0, len=Math.hypot(dx,dy);
+  if(len<4) return [];
+  const ux=dx/len, uy=dy/len, nx=-uy, ny=ux;
+  const amp=Math.min(len,S.amp), out=[];
+  const n=S.tool==='stylus'?1:S.teeth;
+  const start=-(n-1)/2;
+  for(let i=0;i<n;i++){
+    const off=(start+i)*S.gap;
+    out.push({t:'l',ux,uy,x:x0+nx*off,y:y0+ny*off,a:amp,k:S.decay,
+      w:wavy?S.wamp:0, wl:S.wlen});
+  }
+  return out;
+}
+
+/* ---------- rendering ---------- */
+let grainCv=null;
+function makeGrain(w,h){
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const g=c.getContext('2d'), img=g.createImageData(w,h), d=img.data;
+  const rnd=mulberry32(7);
+  for(let i=0;i<d.length;i+=4){
+    const v=200+rnd()*55|0;
+    d[i]=d[i+1]=d[i+2]=v; d[i+3]=255;
+  }
+  g.putImageData(img,0,0);
+  return c;
+}
+function paintTo(c,W,H,scale){
+  const paper=PAPERS[S.paletteName]||'#f3ece0';
+  c.save();
+  c.fillStyle=paper; c.fillRect(0,0,W,H);
+  c.scale(scale,scale);
+  c.lineJoin='round';
+  for(const p of S.polys){
+    const pts=p.pts, n=pts.length>>1;
+    if(n<3) continue;
+    c.beginPath();
+    c.moveTo(pts[0],pts[1]);
+    for(let i=1;i<n;i++) c.lineTo(pts[2*i],pts[2*i+1]);
+    c.closePath();
+    c.fillStyle=p.c; c.fill();
+    c.lineWidth=0.7; c.strokeStyle='rgba(0,0,0,.14)'; c.stroke();
+  }
+  c.restore();
+  if(S.grain>0){
+    if(!grainCv) grainCv=makeGrain(256,256);
+    c.save();
+    c.globalAlpha=S.grain/100*0.3;
+    c.globalCompositeOperation='multiply';
+    const pat=c.createPattern(grainCv,'repeat');
+    c.fillStyle=pat; c.fillRect(0,0,W,H);
+    c.restore();
+  }
+  // tray vignette
+  c.save();
+  const g=c.createRadialGradient(W/2,H/2,Math.min(W,H)*0.33,W/2,H/2,Math.max(W,H)*0.78);
+  g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.26)');
+  c.fillStyle=g; c.fillRect(0,0,W,H);
+  c.restore();
+}
+function render(){
+  const t0=performance.now();
+  paintTo(ctx,cv.width,cv.height,view.s*view.dpr);
+  $('ms').textContent=Math.round(performance.now()-t0);
+  $('nOps').textContent=S.ops.length;
+  $('nPts').textContent=totalPts();
+}
+
+/* ---------- layout ---------- */
+function fit(){
+  const r=stage.getBoundingClientRect();
+  const availW=Math.max(200,r.width-24), availH=Math.max(160,r.height-24);
+  const s=Math.min(availW/SHEET_W, availH/SHEET_H);
+  const w=Math.round(SHEET_W*s), h=Math.round(SHEET_H*s);
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  view={s,ox:0,oy:0,dpr};
+  wrap.style.width=w+'px'; wrap.style.height=h+'px';
+  for(const c of [cv,gv]){ c.width=Math.round(w*dpr); c.height=Math.round(h*dpr); c.style.width=w+'px'; c.style.height=h+'px'; }
+  render();
+}
+function toSheet(ev){
+  const r=cv.getBoundingClientRect();
+  return {x:(ev.clientX-r.left)/view.s, y:(ev.clientY-r.top)/view.s};
+}
+
+/* ---------- pointer interaction ---------- */
+let drag=null;
+cv.addEventListener('pointerdown',e=>{
+  cv.setPointerCapture(e.pointerId);
+  const p=toSheet(e);
+  if(S.tool==='drop'){
+    drag={mode:'drop',last:p};
+    pushOps([{t:'d',x:+p.x.toFixed(1),y:+p.y.toFixed(1),r:S.size,c:pal()[S.ci]}]);
+  }else{
+    drag={mode:'stroke',a:p,b:p};
+    drawGuide();
+  }
+});
+cv.addEventListener('pointermove',e=>{
+  if(!drag) return;
+  const p=toSheet(e);
+  if(drag.mode==='drop'){
+    const d=Math.hypot(p.x-drag.last.x,p.y-drag.last.y);
+    if(d>S.size*0.85){ drag.last=p; pushOps([{t:'d',x:+p.x.toFixed(1),y:+p.y.toFixed(1),r:S.size,c:pal()[S.ci]}]); }
+  }else{
+    drag.b=p; drawGuide();
+  }
+});
+function endDrag(e){
+  if(!drag) return;
+  if(drag.mode==='stroke'){
+    const a=drag.a, b=drag.b;
+    const len=Math.hypot(b.x-a.x,b.y-a.y);
+    if(len>6){
+      if(S.tool==='vortex'){
+        const th=Math.max(-7,Math.min(7,(b.x-a.x+b.y-a.y)/90));
+        pushOps([{t:'v',x:+a.x.toFixed(1),y:+a.y.toFixed(1),th:+th.toFixed(3),k:Math.max(40,S.decay*3)}]);
+      }else{
+        pushOps(combOps(a.x,a.y,b.x,b.y,S.tool==='wave'));
+      }
+    }
+  }
+  drag=null; gx.clearRect(0,0,gv.width,gv.height);
+}
+cv.addEventListener('pointerup',endDrag);
+cv.addEventListener('pointercancel',endDrag);
+cv.addEventListener('pointerleave',e=>{ if(drag&&drag.mode==='drop') drag=null; });
+
+function drawGuide(){
+  const s=view.s*view.dpr;
+  gx.clearRect(0,0,gv.width,gv.height);
+  if(!drag||drag.mode!=='stroke') return;
+  const a=drag.a,b=drag.b;
+  gx.save(); gx.scale(s,s);
+  gx.strokeStyle='rgba(255,214,150,.9)'; gx.lineWidth=1.4/s*2;
+  if(S.tool==='vortex'){
+    const r=Math.hypot(b.x-a.x,b.y-a.y);
+    gx.beginPath(); gx.arc(a.x,a.y,Math.max(6,r),0,Math.PI*2); gx.stroke();
+    gx.beginPath(); gx.arc(a.x,a.y,Math.max(3,r*0.45),0,Math.PI*2); gx.stroke();
+  }else{
+    const dx=b.x-a.x, dy=b.y-a.y, len=Math.hypot(dx,dy)||1;
+    const ux=dx/len, uy=dy/len, nx=-uy, ny=ux;
+    const n=S.tool==='stylus'?1:S.teeth, start=-(n-1)/2;
+    for(let i=0;i<n;i++){
+      const off=(start+i)*S.gap;
+      gx.globalAlpha=i===0||i===n-1?0.95:0.45;
+      gx.beginPath();
+      gx.moveTo(a.x+nx*off,a.y+ny*off);
+      gx.lineTo(b.x+nx*off,b.y+ny*off);
+      gx.stroke();
+    }
+  }
+  gx.restore();
+}
+
+/* ---------- recipes ---------- */
+/* flicked ink: a jittered grid covers the tray the way a brush does */
+function stoneOps(rnd,count,sizeLo,sizeHi){
+  const ops=[], cols=pal();
+  const colsN=Math.max(2,Math.round(Math.sqrt(count*SHEET_W/SHEET_H)));
+  const rowsN=Math.max(2,Math.ceil(count/colsN));
+  const cw=SHEET_W/colsN, ch=SHEET_H/rowsN;
+  const cells=[];
+  for(let r=0;r<rowsN;r++) for(let c=0;c<colsN;c++) cells.push([c,r]);
+  for(let i=cells.length-1;i>0;i--){const j=(rnd()*(i+1))|0;const t=cells[i];cells[i]=cells[j];cells[j]=t;}
+  for(let i=0;i<Math.min(count,cells.length);i++){
+    const [c,r]=cells[i];
+    ops.push({t:'d',
+      x:+((c+0.15+rnd()*0.7)*cw).toFixed(1),
+      y:+((r+0.15+rnd()*0.7)*ch).toFixed(1),
+      r:Math.round(sizeLo+rnd()*(sizeHi-sizeLo)),
+      c:cols[1+Math.floor(rnd()*(cols.length-1))]});
+  }
+  return ops;
+}
+function line(x,y,ux,uy,a,k,w,wl){return {t:'l',ux,uy,x,y,a,k,w:w||0,wl:wl||230};}
+function rakeRow(n,gap,ux,uy,px,py,a,k,w,wl){
+  const nx=-uy, ny=ux, out=[], start=-(n-1)/2;
+  for(let i=0;i<n;i++){const o=(start+i)*gap;out.push(line(px+nx*o,py+ny*o,ux,uy,a,k,w,wl));}
+  return out;
+}
+const RECIPES={
+  stone(rnd){ return stoneOps(rnd,126,34,82); },
+  nonpareil(rnd){
+    const ops=stoneOps(rnd,140,34,76);
+    ops.push(...rakeRow(34,26,0,1,SHEET_W/2,SHEET_H/2,120,26,0,0));
+    ops.push(...rakeRow(34,26,0,-1,SHEET_W/2+13,SHEET_H/2,62,26,0,0));
+    ops.push(...rakeRow(18,52,1,0,SHEET_W/2,SHEET_H/2,74,26,0,0));
+    return ops;
+  },
+  gelgit(rnd){
+    const ops=stoneOps(rnd,116,38,84);
+    for(let i=0;i<7;i++){
+      const y=120+i*110, dir=i%2?-1:1;
+      ops.push(line(SHEET_W/2,y,dir,0,210,44,0,0));
+    }
+    for(let i=0;i<5;i++){
+      const x=160+i*220, dir=i%2?-1:1;
+      ops.push(line(x,SHEET_H/2,0,dir,150,40,0,0));
+    }
+    return ops;
+  },
+  bouquet(rnd){
+    const ops=RECIPES.nonpareil(rnd);
+    const spots=[[300,300],[880,330],[600,660]];
+    for(const [x,y] of spots){
+      ops.push({t:'v',x,y,th:3.1,k:150});
+      ops.push({t:'d',x,y,r:34,c:pal()[4]});
+      ops.push({t:'d',x,y,r:18,c:pal()[5]});
+    }
+    return ops;
+  },
+  spanish(rnd){
+    const ops=stoneOps(rnd,132,34,78);
+    for(let i=0;i<4;i++){
+      const d=i%2?-1:1;                       // alternate the pull so the sheet doesn't drift
+      ops.push(...rakeRow(16,58,d,0,SHEET_W/2,SHEET_H/2,52,42,46,220));
+      ops.push(...rakeRow(16,58,0,d,SHEET_W/2,SHEET_H/2,46,42,40,250));
+    }
+    return ops;
+  },
+  feather(rnd){
+    const ops=RECIPES.gelgit(rnd);
+    ops.push(...rakeRow(9,100,1,0,SHEET_W/2,SHEET_H/2,110,70,0,0));
+    ops.push(...rakeRow(30,30,0,-1,SHEET_W/2,SHEET_H/2,58,22,0,0));
+    ops.push(...rakeRow(30,30,0,1,SHEET_W/2+15,SHEET_H/2,58,22,0,0));
+    return ops;
+  }
+};
+function runRecipe(name){
+  const rnd=mulberry32((S.seed=(Math.random()*1e9)|0));
+  const ops=RECIPES[name](rnd);
+  S.ops=[]; S.redo=[]; S.polys=[];
+  pushOps(ops);
+  toast(name==='gelgit'?'Gel-git floated':name[0].toUpperCase()+name.slice(1)+' floated');
+}
+
+/* ---------- persistence ---------- */
+const LS='ebru.v1';
+function doc(){return {app:'ebru',v:1,w:SHEET_W,h:SHEET_H,palette:S.paletteName,grain:S.grain,ops:S.ops};}
+function autosave(){ try{ localStorage.setItem(LS,JSON.stringify(doc())); }catch(e){} }
+function loadDoc(d){
+  if(!d||d.app!=='ebru'||!Array.isArray(d.ops)) return false;
+  if(d.palette&&PALETTES[d.palette]) S.paletteName=d.palette;
+  if(typeof d.grain==='number'){S.grain=d.grain;$('grain').value=d.grain;$('grainV').value=d.grain;}
+  S.ops=d.ops.filter(o=>o&&typeof o==='object'&&'t' in o);
+  S.redo=[]; rebuild(); buildSwatches(); buildPalettes(); render(); syncButtons();
+  return true;
+}
+function encodeState(){
+  const json=JSON.stringify(doc());
+  return btoa(String.fromCharCode(...new TextEncoder().encode(json))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function decodeState(str){
+  try{
+    const b=atob(str.replace(/-/g,'+').replace(/_/g,'/'));
+    const bytes=new Uint8Array(b.length);
+    for(let i=0;i<b.length;i++) bytes[i]=b.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }catch(e){ return null; }
+}
+
+/* ---------- exports ---------- */
+function download(blob,name){
+  const u=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=u; a.download=name; document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(u);a.remove();},400);
+}
+function exportPNG(){
+  const scale=2;
+  const c=document.createElement('canvas');
+  c.width=SHEET_W*scale; c.height=SHEET_H*scale;
+  paintTo(c.getContext('2d'),c.width,c.height,scale);
+  if(c.toBlob){
+    c.toBlob(b=>{ if(b&&b.size>0){ download(b,'ebru-'+Date.now()+'.png'); toast('PNG exported · '+Math.round(b.size/1024)+' KB'); } else toast('PNG export failed'); },'image/png');
+  }else{
+    download(new Blob([c.toDataURL()],{type:'text/plain'}),'ebru.txt');
+  }
+}
+function exportJSON(){
+  const b=new Blob([JSON.stringify(doc(),null,1)],{type:'application/json'});
+  download(b,'ebru-recipe-'+Date.now()+'.json');
+  toast('Recipe saved · '+S.ops.length+' strokes');
+}
+async function copyLink(){
+  const url=location.origin+location.pathname+'#'+encodeState();
+  try{
+    if(navigator.clipboard&&navigator.clipboard.writeText){ await navigator.clipboard.writeText(url); toast('Link copied'); }
+    else throw 0;
+  }catch(e){
+    location.hash=encodeState(); toast('Link in the address bar');
+  }
+}
+
+/* ---------- panel wiring ---------- */
+function buildSwatches(){
+  const host=$('sw'); host.innerHTML='';
+  pal().forEach((c,i)=>{
+    const b=document.createElement('button');
+    b.className='sw'; b.style.background=c; b.setAttribute('aria-pressed',String(i===S.ci));
+    b.title=c;
+    b.onclick=()=>{S.ci=i;[...host.children].forEach((e,j)=>e.setAttribute('aria-pressed',String(j===i)));};
+    host.appendChild(b);
+  });
+}
+function buildPalettes(){
+  const host=$('palettes'); host.innerHTML='';
+  Object.keys(PALETTES).forEach(name=>{
+    const b=document.createElement('button');
+    b.className='mini'; b.textContent=name;
+    if(name===S.paletteName) b.style.borderColor='#7a5c37';
+    b.onclick=()=>{
+      const old=pal();
+      S.paletteName=name;
+      const nw=pal();
+      for(const op of S.ops) if(op.t==='d'){ const k=old.indexOf(op.c); if(k>=0) op.c=nw[k]; }
+      S.ci=Math.min(S.ci,nw.length-1);
+      rebuild(); buildSwatches(); buildPalettes(); render(); autosave();
+    };
+    host.appendChild(b);
+  });
+}
+function syncButtons(){ $('undo').disabled=!S.ops.length; $('redo').disabled=!S.redo.length; }
+
+function bindRange(id,key,fmt){
+  const el=$(id), out=$(id+'V');
+  const set=()=>{S[key]=+el.value; out.value=fmt?fmt(+el.value):el.value;};
+  el.addEventListener('input',()=>{set(); if(key==='grain'){render();autosave();} drawGuide();});
+  set();
+}
+['size','amp','decay','teeth','gap','wamp','wlen','grain'].forEach(k=>{
+  const map={size:'size',amp:'amp',decay:'decay',teeth:'teeth',gap:'gap',wamp:'wamp',wlen:'wlen',grain:'grain'};
+  bindRange(k,map[k]);
+});
+
+$('tools').addEventListener('click',e=>{
+  const b=e.target.closest('.pill'); if(!b) return;
+  S.tool=b.dataset.tool;
+  [...e.currentTarget.children].forEach(c=>c.setAttribute('aria-pressed',String(c===b)));
+  cv.style.cursor=S.tool==='drop'?'crosshair':'grab';
+});
+document.querySelectorAll('[data-recipe]').forEach(b=>b.onclick=()=>runRecipe(b.dataset.recipe));
+$('undo').onclick=()=>{ if(!S.ops.length) return; S.redo.push(S.ops.pop()); rebuild(); render(); autosave(); syncButtons(); };
+$('redo').onclick=()=>{ if(!S.redo.length) return; S.ops.push(S.redo.pop()); rebuild(); render(); autosave(); syncButtons(); };
+$('clear').onclick=()=>{ S.ops=[]; S.redo=[]; S.polys=[]; render(); autosave(); syncButtons(); toast('Tray cleared'); };
+$('png').onclick=exportPNG; $('png2').onclick=exportPNG;
+$('save').onclick=exportJSON;
+$('share').onclick=copyLink;
+$('loadBtn').onclick=()=>$('file').click();
+$('file').addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const fr=new FileReader();
+  fr.onload=()=>{ const d=(()=>{try{return JSON.parse(String(fr.result));}catch(_){return null;}})();
+    toast(loadDoc(d)?'Recipe loaded · '+S.ops.length+' strokes':'Not an Ebru recipe'); };
+  fr.readAsText(f); e.target.value='';
+});
+$('panelToggle').onclick=()=>$('panel').classList.toggle('open');
+
+addEventListener('keydown',e=>{
+  if(e.target.matches('input,textarea')) return;
+  const k=e.key.toLowerCase();
+  if(k==='u'){$('undo').click();}
+  else if(k==='r'){$('redo').click();}
+  else if(k==='e'){exportPNG();}
+  else if(k>='1'&&k<='5'){ const b=$('tools').children[+k-1]; if(b) b.click(); }
+  else if(k===' '){ e.preventDefault(); const names=Object.keys(RECIPES); runRecipe(names[(Math.random()*names.length)|0]); }
+});
+
+addEventListener('resize',()=>{ clearTimeout(window._rt); window._rt=setTimeout(fit,120); });
+
+/* ---------- boot ---------- */
+function boot(){
+  buildSwatches(); buildPalettes(); fit();
+  let loaded=false;
+  if(location.hash.length>2){ loaded=loadDoc(decodeState(location.hash.slice(1))); }
+  if(!loaded){
+    try{ const raw=localStorage.getItem(LS); if(raw) loaded=loadDoc(JSON.parse(raw)); }catch(e){}
+  }
+  if(!loaded || !S.ops.length){ runRecipe('nonpareil'); }
+  syncButtons(); render();
+}
+boot();
+</script>
+</body>
+</html>
