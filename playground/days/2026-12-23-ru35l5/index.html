@@ -1,0 +1,1319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Galley — Line-Breaking Studio</title>
+<meta name="description" content="A typesetting workbench: compare greedy line breaking against the Knuth–Plass total-fit optimum, tune penalties, spot rivers, export SVG.">
+<style>
+  :root{
+    --bg:#0a0c10; --bg2:#0e1117; --panel:#12161d; --panel2:#171c25;
+    --line:#232a35; --line2:#2e3747;
+    --txt:#e7ebf2; --dim:#8e99ab; --dim2:#657084;
+    --gold:#d8a657; --gold2:#f0c279;
+    --paper:#f7f2e7; --ink:#191511;
+    --tight:#f87171; --decent:#34d399; --loose:#60a5fa; --vloose:#a78bfa;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;background:
+      radial-gradient(1200px 700px at 78% -12%, #19202c 0%, transparent 60%),
+      radial-gradient(900px 600px at 0% 110%, #141b16 0%, transparent 55%),
+      var(--bg);
+    color:var(--txt);font-family:var(--ui);
+    display:flex;flex-direction:column;overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ---------- header ---------- */
+  header{
+    flex:0 0 auto;display:flex;align-items:center;gap:14px;
+    padding:10px 14px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(18,22,29,.96),rgba(12,15,21,.86));
+    backdrop-filter:blur(12px);z-index:40;
+  }
+  .brand{display:flex;align-items:baseline;gap:9px;min-width:0;overflow:hidden}
+  .brand b{font-size:16px;letter-spacing:.14em;text-transform:uppercase;font-weight:650}
+  .brand span{font-size:11px;color:var(--dim2);letter-spacing:.06em;white-space:nowrap}
+  @media(max-width:700px){ .brand span{display:none} }
+  @media(max-width:560px){
+    header{gap:8px;padding:8px 10px}
+    .brand b{font-size:12.5px;letter-spacing:.08em}
+    .modes button{padding:7px 9px;font-size:11px;letter-spacing:.02em}
+    .hbtn.sm{padding:7px 9px}
+    .stat{min-width:78px;padding:6px 11px}
+  }
+  @media(max-width:470px){ .brand{display:none} }
+
+  .modes{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;background:#0c1016}
+  .modes button{
+    appearance:none;border:0;background:transparent;color:var(--dim);
+    font:600 12px/1 var(--ui);letter-spacing:.05em;padding:7px 13px;border-radius:999px;cursor:pointer;
+    transition:color .18s, background .18s;white-space:nowrap;
+  }
+  .modes button[aria-pressed="true"]{background:var(--gold);color:#1a1205}
+  .modes button:hover:not([aria-pressed="true"]){color:var(--txt)}
+
+  .spacer{flex:1 1 auto}
+
+  .hbtn{
+    appearance:none;border:1px solid var(--line2);background:#141922;color:var(--txt);
+    font:600 12px/1 var(--ui);padding:8px 12px;border-radius:9px;cursor:pointer;transition:.16s;
+    white-space:nowrap;
+  }
+  .hbtn:hover{border-color:var(--gold);color:var(--gold2)}
+  .hbtn.sm{padding:7px 10px;font-size:11px}
+  #panelToggle{display:none}
+  @media(max-width:980px){ #panelToggle{display:inline-block} }
+
+  /* ---------- stats strip ---------- */
+  .stats{
+    flex:0 0 auto;display:flex;gap:0;overflow-x:auto;scrollbar-width:none;
+    border-bottom:1px solid var(--line);background:#0b0e13;
+  }
+  .stats::-webkit-scrollbar{display:none}
+  .stat{
+    flex:1 0 auto;min-width:92px;padding:7px 14px;border-right:1px solid var(--line);
+    display:flex;flex-direction:column;gap:2px;
+  }
+  .stat i{font-style:normal;font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim2)}
+  .stat b{font:600 14px/1.1 var(--mono);color:var(--txt);font-variant-numeric:tabular-nums}
+  .stat b.good{color:var(--decent)} .stat b.warn{color:var(--gold2)} .stat b.bad{color:var(--tight)}
+
+  /* ---------- body ---------- */
+  main{flex:1 1 auto;display:flex;min-height:0;position:relative}
+
+  aside{
+    flex:0 0 300px;overflow-y:auto;overscroll-behavior:contain;
+    border-right:1px solid var(--line);background:var(--panel);
+    padding:12px 12px 90px;
+  }
+  aside::-webkit-scrollbar{width:9px}
+  aside::-webkit-scrollbar-thumb{background:#262f3d;border-radius:9px}
+
+  .grp{margin-bottom:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);overflow:hidden}
+  .grp > h3{
+    margin:0;font:650 10px/1 var(--ui);letter-spacing:.16em;text-transform:uppercase;color:var(--dim);
+    padding:10px 12px;border-bottom:1px solid var(--line);background:#141922;
+    display:flex;align-items:center;gap:8px;
+  }
+  .grp > h3 em{font-style:normal;margin-left:auto;color:var(--gold);font-size:9px}
+  .grp .body{padding:10px 12px 12px}
+
+  .row{display:flex;flex-direction:column;gap:5px;margin-bottom:11px}
+  .row:last-child{margin-bottom:0}
+  .row label{display:flex;align-items:baseline;gap:6px;font-size:11.5px;color:var(--dim);letter-spacing:.02em}
+  .row label b{margin-left:auto;font:600 11px/1 var(--mono);color:var(--gold2);font-variant-numeric:tabular-nums}
+
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;margin:0;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:3px;background:#2b3442;border-radius:3px}
+  input[type=range]::-moz-range-track{height:3px;background:#2b3442;border-radius:3px}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:14px;height:14px;margin-top:-5.5px;border-radius:50%;
+    background:var(--gold);border:2px solid #0c1016;box-shadow:0 0 0 1px var(--gold);
+  }
+  input[type=range]::-moz-range-thumb{
+    width:12px;height:12px;border-radius:50%;background:var(--gold);border:2px solid #0c1016;
+  }
+  select, textarea{
+    width:100%;background:#0d1117;color:var(--txt);border:1px solid var(--line2);
+    border-radius:8px;padding:7px 9px;font:500 12px/1.4 var(--ui);outline:none;
+  }
+  select:focus, textarea:focus{border-color:var(--gold)}
+  textarea{font:400 12px/1.55 var(--mono);resize:vertical;min-height:120px}
+
+  .segs{display:flex;gap:4px;flex-wrap:wrap}
+  .segs button{
+    flex:1 1 auto;appearance:none;border:1px solid var(--line2);background:#0d1117;color:var(--dim);
+    font:600 11px/1 var(--ui);padding:7px 6px;border-radius:7px;cursor:pointer;transition:.16s;
+  }
+  .segs button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#1a1205}
+  .segs button:hover:not([aria-pressed="true"]){color:var(--txt);border-color:#3b465a}
+
+  .checks{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .chk{
+    display:flex;align-items:center;gap:7px;padding:7px 8px;border:1px solid var(--line2);
+    border-radius:7px;background:#0d1117;cursor:pointer;font-size:11px;color:var(--dim);transition:.16s;
+    user-select:none;
+  }
+  .chk input{appearance:none;width:13px;height:13px;border:1.5px solid #46526a;border-radius:4px;margin:0;position:relative;flex:0 0 auto}
+  .chk input:checked{background:var(--gold);border-color:var(--gold)}
+  .chk input:checked::after{
+    content:"";position:absolute;left:3.5px;top:.5px;width:3px;height:7px;
+    border:solid #1a1205;border-width:0 2px 2px 0;transform:rotate(42deg);
+  }
+  .chk:has(input:checked){color:var(--txt);border-color:#3b465a}
+
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .btns button{
+    appearance:none;border:1px solid var(--line2);background:#0d1117;color:var(--txt);
+    font:600 11.5px/1 var(--ui);padding:9px 6px;border-radius:8px;cursor:pointer;transition:.16s;
+  }
+  .btns button:hover{border-color:var(--gold);color:var(--gold2);background:#12171f}
+  .btns button.wide{grid-column:1/-1}
+
+  .legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10px;color:var(--dim2);margin-top:8px}
+  .legend span{display:flex;align-items:center;gap:5px}
+  .legend i{width:9px;height:9px;border-radius:3px;display:inline-block}
+
+  .note{font-size:10.5px;line-height:1.5;color:var(--dim2);margin:8px 0 0}
+
+  /* ---------- stage ---------- */
+  .stage{
+    flex:1 1 auto;min-width:0;overflow:auto;overscroll-behavior:contain;
+    padding:18px;display:block;
+  }
+  .stage::-webkit-scrollbar{width:11px;height:11px}
+  .stage::-webkit-scrollbar-thumb{background:#262f3d;border-radius:9px}
+  #cv{display:block;margin:0 auto;border-radius:3px}
+
+  /* mobile drawer */
+  @media(max-width:980px){
+    main{display:block;overflow:hidden}
+    .stage{height:100%}
+    aside{
+      position:absolute;inset:auto 0 0 0;max-height:72%;flex:none;width:100%;
+      border-right:0;border-top:1px solid var(--line2);border-radius:16px 16px 0 0;
+      transform:translateY(102%);transition:transform .32s cubic-bezier(.3,1.2,.4,1);
+      box-shadow:0 -20px 50px rgba(0,0,0,.55);z-index:30;padding-bottom:28px;
+    }
+    body.panel-open aside{transform:translateY(0)}
+    .checks{grid-template-columns:1fr 1fr}
+  }
+
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,24px);
+    background:#161b24;border:1px solid var(--gold);color:var(--gold2);
+    font:600 12px/1 var(--ui);padding:11px 18px;border-radius:999px;
+    opacity:0;pointer-events:none;transition:.28s;z-index:90;white-space:nowrap;
+  }
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><b>Galley</b><span>line-breaking studio · day 195</span></div>
+  <div class="modes" role="group" aria-label="Break mode">
+    <button data-mode="greedy" aria-pressed="false">Greedy</button>
+    <button data-mode="optimal" aria-pressed="true">Total-fit</button>
+    <button data-mode="compare" aria-pressed="false">Compare</button>
+  </div>
+  <div class="spacer"></div>
+  <button class="hbtn sm" id="panelToggle">Controls</button>
+</header>
+
+<div class="stats" id="stats">
+  <div class="stat"><i>Lines</i><b id="stLines">—</b></div>
+  <div class="stat"><i>Demerits</i><b id="stDem">—</b></div>
+  <div class="stat"><i>Hyphens</i><b id="stHyph">—</b></div>
+  <div class="stat"><i>Avg |r|</i><b id="stAvg">—</b></div>
+  <div class="stat"><i>Worst badness</i><b id="stMax">—</b></div>
+  <div class="stat"><i>Rivers</i><b id="stRiv">—</b></div>
+  <div class="stat"><i>Measure</i><b id="stMeas">—</b></div>
+</div>
+
+<main>
+  <aside id="panel">
+
+    <div class="grp">
+      <h3>Page <em id="famTag">serif</em></h3>
+      <div class="body">
+        <div class="row">
+          <label>Measure <b id="vMeasure">66 ch</b></label>
+          <input type="range" id="measure" min="18" max="110" step="1" value="66">
+        </div>
+        <div class="row">
+          <label>Type size <b id="vFsize">17 px</b></label>
+          <input type="range" id="fsize" min="11" max="30" step="1" value="17">
+        </div>
+        <div class="row">
+          <label>Leading <b id="vLead">1.55</b></label>
+          <input type="range" id="lead" min="1.05" max="2.2" step="0.05" value="1.55">
+        </div>
+        <div class="row">
+          <label>Paragraph indent <b id="vIndent">1.5 em</b></label>
+          <input type="range" id="indent" min="0" max="4" step="0.25" value="1.5">
+        </div>
+        <div class="row">
+          <label>Face</label>
+          <div class="segs" id="famSegs">
+            <button data-fam="serif" aria-pressed="true">Serif</button>
+            <button data-fam="sans" aria-pressed="false">Sans</button>
+            <button data-fam="mono" aria-pressed="false">Mono</button>
+          </div>
+        </div>
+        <div class="row">
+          <label>Setting</label>
+          <div class="segs" id="alignSegs">
+            <button data-align="justify" aria-pressed="true">Justified</button>
+            <button data-align="ragged" aria-pressed="false">Ragged right</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h3>Penalties <em>Knuth–Plass</em></h3>
+      <div class="body">
+        <div class="row">
+          <label>Tolerance <b id="vTol">3.0</b></label>
+          <input type="range" id="tol" min="1" max="12" step="0.5" value="3">
+        </div>
+        <div class="row">
+          <label>Line penalty <b id="vLpen">10</b></label>
+          <input type="range" id="lpen" min="0" max="60" step="1" value="10">
+        </div>
+        <div class="row">
+          <label>Hyphen penalty <b id="vHpen">50</b></label>
+          <input type="range" id="hpen" min="0" max="400" step="5" value="50">
+        </div>
+        <div class="row">
+          <label>Double-hyphen penalty <b id="vFpen">3000</b></label>
+          <input type="range" id="fpen" min="0" max="10000" step="250" value="3000">
+        </div>
+        <div class="row">
+          <label>Fitness-jump penalty <b id="vFitpen">100</b></label>
+          <input type="range" id="fitpen" min="0" max="6000" step="50" value="100">
+        </div>
+        <div class="row">
+          <label>Looseness <b id="vLoose">0</b></label>
+          <input type="range" id="loose" min="-3" max="3" step="1" value="0">
+        </div>
+        <label class="chk" style="margin-top:4px"><input type="checkbox" id="hyph" checked> Hyphenate (heuristic)</label>
+        <p class="note">Total-fit minimises <em>Σ&nbsp;demerits</em> over every legal break of the whole paragraph. Greedy takes the first break that still fits — what a browser does.</p>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h3>Overlays</h3>
+      <div class="body">
+        <div class="checks">
+          <label class="chk"><input type="checkbox" id="ovHeat" checked> Badness heat</label>
+          <label class="chk"><input type="checkbox" id="ovRatio" checked> Ratio gutter</label>
+          <label class="chk"><input type="checkbox" id="ovRiver" checked> Rivers</label>
+          <label class="chk"><input type="checkbox" id="ovBreaks"> Break marks</label>
+          <label class="chk"><input type="checkbox" id="ovSpaces"> Space widths</label>
+          <label class="chk"><input type="checkbox" id="ovDiff" checked> Diff in compare</label>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--tight)"></i>tight</span>
+          <span><i style="background:var(--decent)"></i>decent</span>
+          <span><i style="background:var(--loose)"></i>loose</span>
+          <span><i style="background:var(--vloose)"></i>very loose</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h3>Copy</h3>
+      <div class="body">
+        <div class="row">
+          <label>Specimen</label>
+          <select id="sample"></select>
+        </div>
+        <div class="row">
+          <textarea id="text" spellcheck="false" aria-label="Paragraph text"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h3>Output</h3>
+      <div class="body">
+        <div class="btns">
+          <button id="exSvg">SVG</button>
+          <button id="exPng">PNG</button>
+          <button id="exJson">Breaks&nbsp;JSON</button>
+          <button id="share">Share link</button>
+          <button id="reset" class="wide">Reset to defaults</button>
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <div class="stage" id="stage"><canvas id="cv"></canvas></div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ===================================================================
+   Galley — a line-breaking workbench.
+   Implements Knuth & Plass "Breaking Paragraphs into Lines" (1981)
+   total-fit over a box / glue / penalty item stream, alongside the
+   first-fit (greedy) algorithm browsers use, and renders both on a
+   canvas galley with badness, rivers and break diagnostics.
+   =================================================================== */
+
+var INF = 10000;              /* "infinite" penalty                    */
+var FILL = 100000;            /* parfillskip stretch                   */
+
+/* ---------------------------------------------------------------- */
+/* specimens                                                          */
+/* ---------------------------------------------------------------- */
+var SAMPLES = {
+  "Melville — Moby-Dick": "Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world. It is a way I have of driving off the spleen and regulating the circulation.\n\nWhenever I find myself growing grim about the mouth; whenever it is a damp, drizzly November in my soul; whenever I find myself involuntarily pausing before coffin warehouses, and bringing up the rear of every funeral I meet; and especially whenever my hypos get such an upper hand of me, that it requires a strong moral principle to prevent me from deliberately stepping into the street, and methodically knocking people's hats off—then, I account it high time to get to sea as soon as I can.",
+  "Austen — Pride and Prejudice": "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.\n\nHowever little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful property of some one or other of their daughters.",
+  "On line breaking": "A paragraph is not a sequence of lines; it is a sequence of boxes, glue and penalties, and the lines are only an afterthought of where you decide to cut it. Greedy breaking fills each line with everything that fits and then moves on, never reconsidering, which is why a single overlong word near the top can leave a gaping hole six lines further down.\n\nTotal-fit breaking refuses to decide locally. It treats every legal breakpoint as a node, scores each candidate line by the cube of how far its spaces had to stretch or shrink, adds penalties for hyphenation and for abrupt changes of texture, and then finds the cheapest path through the whole paragraph by dynamic programming. The result is usually fewer hyphens, calmer spacing, and occasionally one line that looks slightly worse so that the four lines after it can look considerably better.",
+  "Narrow-column torture": "Antidisestablishmentarianism, pneumonoultramicroscopicsilicovolcanoconiosis, and floccinaucinihilipilification walk into a measure of twenty-four characters. Incomprehensibilities follow. Uncharacteristically, the typesetter counterdemonstrates against the overgeneralisation, then reconsiders.",
+  "Technical prose": "The renderer maintains a single offscreen measurement context whose font string is kept in lockstep with the requested size and family, so that word widths can be memoised across re-layouts. Because the adjustment ratio of a line depends only on cumulative sums of width, stretch and shrink, the inner loop does no string work at all: it compares two scalars and raises an absolute value to the third power.\n\nBreakpoints are legal at glue immediately preceded by a box, and at any penalty below the infinite threshold. Discretionary hyphens are modelled as flagged penalties carrying the width of the hyphen itself, which is charged to the line only when the break is actually taken there."
+};
+
+/* ---------------------------------------------------------------- */
+/* defaults / state                                                   */
+/* ---------------------------------------------------------------- */
+var DEFAULTS = {
+  mode:"optimal", measure:66, fsize:17, lead:1.55, indent:1.5,
+  fam:"serif", align:"justify",
+  tol:3, lpen:10, hpen:50, fpen:3000, fitpen:100, loose:0, hyph:true,
+  ovHeat:true, ovRatio:true, ovRiver:true, ovBreaks:false, ovSpaces:false, ovDiff:true,
+  sample:"Melville — Moby-Dick",
+  text:SAMPLES["Melville — Moby-Dick"]
+};
+var S = Object.assign({}, DEFAULTS);
+
+var FAMS = {
+  serif:'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif',
+  sans :'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
+  mono :'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace'
+};
+
+/* ---------------------------------------------------------------- */
+/* measurement                                                        */
+/* ---------------------------------------------------------------- */
+var mcv = document.createElement("canvas");
+var mctx = mcv.getContext("2d");
+var wcache = new Map();
+var curFont = "";
+
+function setFont(px, fam){
+  var f = px + "px " + FAMS[fam];
+  if(f === curFont) return;
+  curFont = f; mctx.font = f; wcache.clear();
+}
+function wd(s){
+  var v = wcache.get(s);
+  if(v === undefined){ v = mctx.measureText(s).width; wcache.set(s, v); }
+  return v;
+}
+
+/* ---------------------------------------------------------------- */
+/* heuristic hyphenator (Liang patterns omitted for payload size)     */
+/* ---------------------------------------------------------------- */
+var VOW = "aeiouy";
+var DIGRAPH = {ch:1,sh:1,th:1,ph:1,wh:1,gh:1,ck:1,ng:1,qu:1,rh:1,sc:1,wr:1,kn:1,gn:1};
+var PREFIX = ["anti","inter","under","over","trans","super","semi","counter","non","dis","mis","pre","pro","con","com","sub","out","un","re","in","im","de","ex"];
+var SUFFIX = ["ations","ation","tions","tion","sions","sion","ments","ment","nesses","ness","ables","able","ible","ical","ally","ance","ence","ture","sure","ious","eous","ously","ous","ing","fully","ful","less","est","ity","ive","ism","ists","ist","ery","ary","ory","ize","ise","ly","ed","er","al","ic"];
+
+function isV(c){ return VOW.indexOf(c) >= 0; }
+
+function hyphenate(word){
+  if(word.length < 5) return [word];
+  var low = word.toLowerCase(), pts = {}, i, p, s;
+  for(i=0;i<PREFIX.length;i++){
+    p = PREFIX[i];
+    if(low.indexOf(p) === 0 && word.length - p.length >= 3){ pts[p.length] = 1; break; }
+  }
+  for(i=0;i<SUFFIX.length;i++){
+    s = SUFFIX[i];
+    if(low.lastIndexOf(s) === low.length - s.length && word.length - s.length >= 3){ pts[word.length - s.length] = 1; break; }
+  }
+  for(i=1;i<low.length-2;i++){
+    /* V C C V  ->  break between the two consonants (unless a digraph) */
+    if(isV(low[i-1]) && !isV(low[i]) && !isV(low[i+1]) && isV(low[i+2])){
+      if(!DIGRAPH[low[i] + low[i+1]]) pts[i+1] = 1;
+    }
+    /* doubled consonant always splits */
+    if(low[i] === low[i+1] && !isV(low[i]) && /[a-z]/.test(low[i])) pts[i+1] = 1;
+  }
+  var ok = Object.keys(pts).map(Number).filter(function(x){
+    return x >= 2 && word.length - x >= 3;
+  }).sort(function(a,b){ return a-b; });
+
+  var fin = [], last = -99;
+  for(i=0;i<ok.length;i++){ if(ok[i] - last >= 2){ fin.push(ok[i]); last = ok[i]; } }
+  if(!fin.length) return [word];
+
+  var parts = [], prev = 0;
+  for(i=0;i<fin.length;i++){ parts.push(word.slice(prev, fin[i])); prev = fin[i]; }
+  parts.push(word.slice(prev));
+  return parts;
+}
+
+/* ---------------------------------------------------------------- */
+/* item stream                                                        */
+/* ---------------------------------------------------------------- */
+function pushWord(items, word, o, hyphenW){
+  /* split on explicit hyphens first, keeping the hyphen on the left */
+  var segs = [], cur = "", i;
+  for(i=0;i<word.length;i++){
+    cur += word[i];
+    if(word[i] === "-" && i < word.length - 1){ segs.push(cur); cur = ""; }
+  }
+  if(cur) segs.push(cur);
+
+  for(var si=0; si<segs.length; si++){
+    var seg = segs[si];
+    if(si > 0) items.push({type:"penalty", width:0, penalty:o.hpen, flagged:true});
+
+    var parts = [seg];
+    if(o.hyph){
+      var lead  = (seg.match(/^[^A-Za-z]*/) || [""])[0];
+      var trail = (seg.match(/[^A-Za-z]*$/) || [""])[0];
+      var cut   = seg.length - trail.length;
+      var core  = cut > lead.length ? seg.slice(lead.length, cut) : "";
+      if(core.length >= 5){
+        var hp = hyphenate(core);
+        if(hp.length > 1){
+          hp[0] = lead + hp[0];
+          hp[hp.length-1] = hp[hp.length-1] + trail;
+          parts = hp;
+        }
+      }
+    }
+    for(var k=0;k<parts.length;k++){
+      if(k > 0) items.push({type:"penalty", width:hyphenW, penalty:o.hpen, flagged:true});
+      items.push({type:"box", width:wd(parts[k]), text:parts[k]});
+    }
+  }
+}
+
+function buildItems(text, o){
+  var space  = wd(" ") || wd("n") * 0.33;
+  var hyphen = wd("-");
+  var just   = o.align === "justify";
+  var gl = { w:space, y: just ? space*0.5 : space*3.2, z: just ? space/3 : 0 };
+  var indentPx = o.indent * o.fsize;
+
+  var items = [];
+  var paras = text.split(/\n\s*\n/);
+  var real = [];
+  for(var i=0;i<paras.length;i++){ var t = paras[i].trim(); if(t) real.push(t); }
+  if(!real.length) real = ["\u00a0"];
+
+  for(var p=0; p<real.length; p++){
+    items.push({type:"box", width: p === 0 ? 0 : indentPx, text:""});
+    var words = real[p].split(/\s+/);
+    for(var w=0; w<words.length; w++){
+      if(w > 0) items.push({type:"glue", width:gl.w, stretch:gl.y, shrink:gl.z});
+      pushWord(items, words[w], o, hyphen);
+    }
+    items.push({type:"glue", width:0, stretch:FILL, shrink:0});
+    items.push({type:"penalty", width:0, penalty:-INF, flagged:false, para:true});
+  }
+  items.spaceWidth = space;
+  return items;
+}
+
+/* ---------------------------------------------------------------- */
+/* greedy (first-fit)                                                 */
+/* ---------------------------------------------------------------- */
+function breakGreedy(items, LW){
+  var breaks = [], start = 0, guard = 0;
+  while(start < items.length && guard++ < 100000){
+    var i = start;
+    while(i < items.length && items[i].type !== "box") i++;
+    if(i >= items.length) break;
+
+    var w=0, y=0, z=0, cand=-1, cw=0, cy=0, cz=0;
+    for(; i<items.length; i++){
+      var n = items[i];
+      /* a forced break (end of paragraph) always ends the line here */
+      if(n.type === "penalty" && n.penalty <= -INF){ cand=i; cw=w; cy=y; cz=z; break; }
+      var legal = (n.type === "glue" && i > start && items[i-1] && items[i-1].type === "box") ||
+                  (n.type === "penalty" && n.penalty < INF);
+      if(legal){
+        var ww = w + (n.type === "penalty" ? n.width : 0);
+        if(ww <= LW){ cand=i; cw=ww; cy=y; cz=z; }
+        else if(cand >= 0) break;
+        else { cand=i; cw=ww; cy=y; cz=z; break; }   /* overfull single word */
+      }
+      if(n.type === "box") w += n.width;
+      else if(n.type === "glue"){ w += n.width; y += n.stretch; z += n.shrink; }
+    }
+    if(cand < 0){ breaks.push({pos:items.length-1, ratio:0, start:start}); break; }
+
+    var r;
+    if(cw < LW) r = cy > 0 ? (LW - cw) / cy : INF;
+    else if(cw > LW) r = cz > 0 ? (LW - cw) / cz : -1;
+    else r = 0;
+
+    breaks.push({pos:cand, ratio:r, start:start});
+    start = cand + 1;
+  }
+  return breaks;
+}
+
+/* ---------------------------------------------------------------- */
+/* total-fit (Knuth–Plass)                                            */
+/* ---------------------------------------------------------------- */
+function breakOptimal(items, LW, o){
+  var active = [{pos:-1, line:0, fitness:1, tw:0, ty:0, tz:0, dem:0, prev:null, ratio:0}];
+  var sw=0, sy=0, sz=0, i, n;
+
+  function totalsFrom(bi){
+    var w=sw, y=sy, z=sz;
+    for(var j=bi; j<items.length; j++){
+      var m = items[j];
+      if(m.type === "box") break;
+      if(m.type === "glue"){ w += m.width; y += m.stretch; z += m.shrink; }
+      else if(m.type === "penalty" && m.penalty <= -INF && j > bi) break;
+    }
+    return {w:w, y:y, z:z};
+  }
+
+  function ratioFor(a, end){
+    var width = sw - a.tw;
+    if(items[end].type === "penalty") width += items[end].width;
+    if(width < LW){ var st = sy - a.ty; return st > 0 ? (LW - width) / st : INF; }
+    if(width > LW){ var sh = sz - a.tz; return sh > 0 ? (LW - width) / sh : -INF; }
+    return 0;
+  }
+
+  function fitnessOf(r){ return r < -0.5 ? 0 : r < 0.5 ? 1 : r < 1 ? 2 : 3; }
+
+  function tryBreak(end){
+    var node = items[end];
+    var pen = node.type === "penalty" ? node.penalty : 0;
+    var forced = pen <= -INF;
+    var best = [null,null,null,null];
+    var keep = [], fb = null, a, r, k;
+
+    for(k=0; k<active.length; k++){
+      a = active[k];
+      r = ratioFor(a, end);
+      if(!(r < -1 || forced)) keep.push(a);
+
+      var cr = r < -1 ? -1 : (r > o.tol ? o.tol : r);
+      var crude = Math.pow(o.lpen + 100*Math.pow(Math.abs(cr),3), 2) + a.dem + 1e6;
+      if(fb === null || crude < fb.d) fb = {d:crude, a:a, r:cr};
+
+      if(r < -1 || r > o.tol) continue;
+
+      var bad = 100 * Math.pow(Math.abs(r), 3);
+      var d;
+      if(pen >= 0 && pen < INF)      d = Math.pow(o.lpen + bad + pen, 2);
+      else if(pen > -INF)            d = Math.pow(o.lpen + bad, 2) - pen*pen;
+      else                           d = Math.pow(o.lpen + bad, 2);
+
+      if(node.flagged && items[a.pos] && items[a.pos].flagged) d += o.fpen;
+      var fit = fitnessOf(r);
+      if(Math.abs(fit - a.fitness) > 1) d += o.fitpen;
+      d += a.dem;
+
+      if(best[fit] === null || d < best[fit].d) best[fit] = {d:d, a:a, r:r};
+    }
+
+    active.length = 0;
+    for(k=0;k<keep.length;k++) active.push(keep[k]);
+
+    var t = totalsFrom(end), added = 0;
+    for(var f=0; f<4; f++){
+      var b = best[f];
+      if(!b) continue;
+      active.push({pos:end, line:b.a.line+1, fitness:f, tw:t.w, ty:t.y, tz:t.z,
+                   dem:b.d, prev:b.a, ratio:b.r});
+      added++;
+    }
+    if(added === 0 && active.length === 0 && fb){
+      active.push({pos:end, line:fb.a.line+1, fitness:fitnessOf(fb.r), tw:t.w, ty:t.y, tz:t.z,
+                   dem:fb.d, prev:fb.a, ratio:fb.r, emergency:true});
+    }
+  }
+
+  for(i=0; i<items.length; i++){
+    n = items[i];
+    if(n.type === "box"){ sw += n.width; }
+    else if(n.type === "glue"){
+      if(i > 0 && items[i-1].type === "box") tryBreak(i);
+      sw += n.width; sy += n.stretch; sz += n.shrink;
+    } else if(n.type === "penalty" && n.penalty < INF){
+      tryBreak(i);
+    }
+  }
+
+  if(!active.length) return null;
+
+  /* pick the cheapest terminal node, honouring looseness */
+  var bestNode = active[0];
+  for(i=1;i<active.length;i++) if(active[i].dem < bestNode.dem) bestNode = active[i];
+  if(o.loose !== 0){
+    var want = bestNode.line + o.loose, pick = null;
+    for(i=0;i<active.length;i++){
+      var c = active[i];
+      if(c.line === want && (pick === null || c.dem < pick.dem)) pick = c;
+    }
+    if(pick) bestNode = pick;
+  }
+
+  var chain = [];
+  for(var cnode = bestNode; cnode && cnode.pos >= 0; cnode = cnode.prev){
+    chain.push({pos:cnode.pos, ratio:cnode.ratio, dem:cnode.dem});
+  }
+  chain.reverse();
+  if(!chain.length) return null;
+
+  var prevPos = 0;
+  for(i=0;i<chain.length;i++){ chain[i].start = prevPos; prevPos = chain[i].pos + 1; }
+  chain.totalDemerits = bestNode.dem;
+  return chain;
+}
+
+/* ---------------------------------------------------------------- */
+/* line construction                                                  */
+/* ---------------------------------------------------------------- */
+function layout(items, breaks, LW, o){
+  var lines = [], justify = o.align === "justify";
+  for(var b=0; b<breaks.length; b++){
+    var br = breaks[b];
+    var from = br.start, to = br.pos;
+    var i = from;
+    while(i < to && items[i].type !== "box") i++;
+
+    var r = br.ratio;
+    if(!isFinite(r)) r = 0;
+    if(r < -1) r = -1;
+    if(r > o.tol) r = o.tol;
+
+    var x = 0, glyphs = [], spaces = [], text = "";
+    for(; i<to; i++){
+      var n = items[i];
+      if(n.type === "box"){
+        if(n.text){ glyphs.push({t:n.text, x:x}); text += n.text; }
+        x += n.width;
+      } else if(n.type === "glue"){
+        var adv = n.width;
+        if(justify) adv += (r >= 0 ? r * n.stretch : r * n.shrink);
+        if(adv < 0.5) adv = 0.5;
+        if(n.stretch !== FILL){ spaces.push({x:x, w:adv}); text += " "; }
+        x += adv;
+      }
+    }
+    var hy = false;
+    if(items[to] && items[to].type === "penalty" && items[to].width > 0 && items[to].flagged){
+      glyphs.push({t:"-", x:x}); x += items[to].width; hy = true; text += "-";
+    }
+    var isLast = !!(items[to] && items[to].penalty <= -INF);
+    var bad = isLast ? 0 : 100 * Math.pow(Math.abs(r), 3);
+    lines.push({
+      glyphs:glyphs, spaces:spaces, width:x, ratio:r, badness:bad, hyphen:hy,
+      last:isLast, text:text,
+      fitness: r < -0.5 ? 0 : r < 0.5 ? 1 : r < 1 ? 2 : 3,
+      paraStart: (b === 0) || !!(items[breaks[b-1].pos] && items[breaks[b-1].pos].para)
+    });
+  }
+  return lines;
+}
+
+/* rivers: chains of vertically aligned interword spaces */
+function findRivers(lines, spaceW, lh){
+  var thresh = spaceW * 0.9 + 1, chains = [], open = [], i, j;
+  for(i=0;i<lines.length;i++){
+    if(lines[i].last && !lines[i].spaces.length){ open = []; continue; }
+    var sp = lines[i].spaces, nextOpen = [];
+    for(j=0;j<sp.length;j++){
+      var c = sp[j].x + sp[j].w/2, matched = null;
+      for(var k=0;k<open.length;k++){
+        if(Math.abs(open[k].c - c) <= thresh){ matched = open[k]; break; }
+      }
+      if(matched){
+        matched.pts.push({x:c, line:i, w:sp[j].w});
+        matched.c = c; nextOpen.push(matched);
+      } else {
+        nextOpen.push({c:c, pts:[{x:c, line:i, w:sp[j].w}]});
+      }
+    }
+    for(j=0;j<open.length;j++) if(nextOpen.indexOf(open[j]) < 0 && open[j].pts.length >= 3) chains.push(open[j]);
+    open = nextOpen;
+  }
+  for(j=0;j<open.length;j++) if(open[j].pts.length >= 3) chains.push(open[j]);
+  return chains;
+}
+
+/* ---------------------------------------------------------------- */
+/* compute                                                            */
+/* ---------------------------------------------------------------- */
+function compute(LW){
+  setFont(S.fsize, S.fam);
+  var items = buildItems(S.text, S);
+  var out = { items:items, spaceWidth:items.spaceWidth };
+
+  var g = breakGreedy(items, LW);
+  out.greedy = layout(items, g, LW, S);
+  out.greedyDem = scoreChain(out.greedy, S);
+
+  var k = breakOptimal(items, LW, S);
+  if(k && k.length){
+    out.optimal = layout(items, k, LW, S);
+    out.optimalDem = k.totalDemerits;
+    out.fallback = false;
+  } else {
+    out.optimal = out.greedy;
+    out.optimalDem = out.greedyDem;
+    out.fallback = true;
+  }
+  return out;
+}
+
+/* Score a finished set of lines with the same demerit formula the
+   optimiser uses, so Greedy and Total-fit are directly comparable. */
+function scoreChain(lines, o){
+  var d = 0, prevHy = false, prevFit = 1;
+  for(var i=0;i<lines.length;i++){
+    var L = lines[i];
+    if(L.last){ prevHy = L.hyphen; prevFit = L.fitness; continue; }
+    var pen = L.hyphen ? o.hpen : 0;
+    var t = Math.pow(o.lpen + L.badness + pen, 2);
+    if(L.hyphen && prevHy) t += o.fpen;
+    if(Math.abs(L.fitness - prevFit) > 1) t += o.fitpen;
+    d += t;
+    prevHy = L.hyphen; prevFit = L.fitness;
+  }
+  return d;
+}
+
+/* ---------------------------------------------------------------- */
+/* render                                                            */
+/* ---------------------------------------------------------------- */
+var cv = document.getElementById("cv");
+var ctx = cv.getContext("2d");
+var stage = document.getElementById("stage");
+var last = null;
+
+var FITCOL = ["#f87171","#34d399","#60a5fa","#a78bfa"];
+
+function pickLW(avail, pad){
+  setFont(S.fsize, S.fam);
+  var ch = wd("0") || S.fsize * 0.5;
+  var want = S.measure * ch;
+  var max = avail - pad*2;
+  return Math.max(S.fsize * 3, Math.min(want, max));
+}
+
+function render(){
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var avail = Math.max(260, stage.clientWidth - 36);
+  var pad = Math.max(14, Math.min(54, Math.round(S.fsize * 2.4), Math.round(avail * 0.085)));
+  var gap = 22;
+  var two = (S.mode === "compare");
+  var sideBySide = two && avail >= 760;
+
+  var colAvail = sideBySide ? (avail - gap) / 2 : avail;
+  var LW = pickLW(colAvail, pad);
+  var lh = S.fsize * S.lead;
+
+  var data = compute(LW);
+  last = data;
+  last.LW = LW;
+
+  var cols;
+  if(S.mode === "greedy")      cols = [{title:"Greedy · first-fit", lines:data.greedy, dem:data.greedyDem, other:null}];
+  else if(S.mode === "optimal")cols = [{title:"Total-fit · Knuth–Plass", lines:data.optimal, dem:data.optimalDem, other:null}];
+  else cols = [
+    {title:"Greedy · first-fit", lines:data.greedy, dem:data.greedyDem, other:data.optimal},
+    {title:"Total-fit · Knuth–Plass", lines:data.optimal, dem:data.optimalDem, other:data.greedy}
+  ];
+
+  var paraGap = Math.round(lh * 0.35);
+  function colHeight(lines){
+    var h = pad + 26;
+    for(var i=0;i<lines.length;i++){ h += lh; if(lines[i].paraStart && i>0) h += paraGap; }
+    return h + pad;
+  }
+
+  var pageW = LW + pad*2;
+  var totalW, totalH;
+  if(sideBySide){ totalW = pageW*2 + gap; totalH = Math.max(colHeight(cols[0].lines), colHeight(cols[1].lines)); }
+  else if(two){ totalW = pageW; totalH = colHeight(cols[0].lines) + gap + colHeight(cols[1].lines); }
+  else { totalW = pageW; totalH = colHeight(cols[0].lines); }
+
+  totalH = Math.max(totalH, 160);
+
+  cv.width = Math.round(totalW * dpr);
+  cv.height = Math.round(totalH * dpr);
+  cv.style.width = totalW + "px";
+  cv.style.height = totalH + "px";
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,totalW,totalH);
+
+  var ox = 0, oy = 0;
+  for(var c=0;c<cols.length;c++){
+    var h = sideBySide ? totalH : colHeight(cols[c].lines);
+    drawColumn(cols[c], ox, oy, pageW, h, LW, lh, pad, paraGap, data.spaceWidth);
+    if(sideBySide) ox += pageW + gap; else oy += h + gap;
+  }
+
+  updateStats(data, LW);
+}
+
+function drawColumn(col, ox, oy, pageW, pageH, LW, lh, pad, paraGap, spaceW){
+  var lines = col.lines;
+
+  /* page */
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 8;
+  ctx.fillStyle = "#f7f2e7";
+  roundRect(ox, oy, pageW, pageH, 4); ctx.fill();
+  ctx.restore();
+
+  /* measure guides */
+  ctx.strokeStyle = "rgba(25,21,17,.10)"; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(ox+pad+.5, oy+8); ctx.lineTo(ox+pad+.5, oy+pageH-8);
+  ctx.moveTo(ox+pad+LW+.5, oy+8); ctx.lineTo(ox+pad+LW+.5, oy+pageH-8);
+  ctx.stroke();
+
+  /* title */
+  ctx.fillStyle = "rgba(25,21,17,.46)";
+  ctx.font = '600 10px ' + FAMS.sans;
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(col.title.toUpperCase(), ox+pad, oy+pad-6);
+  ctx.textAlign = "right";
+  ctx.fillText(lines.length + " LINES", ox+pad+LW, oy+pad-6);
+  ctx.textAlign = "left";
+
+  var ys = [], y = oy + pad + 20;
+  for(var i=0;i<lines.length;i++){
+    if(lines[i].paraStart && i>0) y += paraGap;
+    y += lh; ys.push(y);
+  }
+
+  /* diff shading against the other algorithm */
+  if(col.other && S.ovDiff){
+    var otherText = {};
+    for(var j=0;j<col.other.length;j++) otherText[col.other[j].text] = 1;
+    for(i=0;i<lines.length;i++){
+      if(!otherText[lines[i].text]){
+        ctx.fillStyle = "rgba(216,166,87,.13)";
+        ctx.fillRect(ox+pad-6, ys[i]-lh+4, LW+12, lh);
+      }
+    }
+  }
+
+  /* badness heat */
+  if(S.ovHeat){
+    for(i=0;i<lines.length;i++){
+      var L = lines[i];
+      if(L.last) continue;
+      var a = Math.min(0.30, Math.pow(Math.min(Math.abs(L.ratio),2.2), 2) * 0.085);
+      if(a < 0.012) continue;
+      ctx.fillStyle = hexA(FITCOL[L.fitness], a);
+      ctx.fillRect(ox+pad-4, ys[i]-lh+5, LW+8, lh-2);
+    }
+  }
+
+  /* rivers */
+  if(S.ovRiver){
+    var rivers = findRivers(lines, spaceW, lh);
+    for(var rv=0; rv<rivers.length; rv++){
+      var pts = rivers[rv].pts;
+      ctx.strokeStyle = "rgba(37,99,235,.30)";
+      ctx.lineWidth = Math.max(3, spaceW * 1.1);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath();
+      for(var q=0;q<pts.length;q++){
+        var px = ox + pad + pts[q].x, py = ys[pts[q].line] - lh*0.30;
+        if(q===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+      }
+      ctx.stroke();
+    }
+  }
+
+  /* space-width bars */
+  if(S.ovSpaces){
+    for(i=0;i<lines.length;i++){
+      var sp = lines[i].spaces;
+      for(var s=0;s<sp.length;s++){
+        var ratio = sp[s].w / spaceW;
+        ctx.fillStyle = ratio > 1.02 ? "rgba(96,165,250,.30)" : (ratio < 0.98 ? "rgba(248,113,113,.30)" : "rgba(52,211,153,.20)");
+        ctx.fillRect(ox+pad+sp[s].x, ys[i]+3, Math.max(1, sp[s].w), Math.max(2, lh*0.14));
+      }
+    }
+  }
+
+  /* the type */
+  ctx.fillStyle = "#191511";
+  ctx.font = S.fsize + "px " + FAMS[S.fam];
+  for(i=0;i<lines.length;i++){
+    var gl = lines[i].glyphs;
+    for(var g=0; g<gl.length; g++) ctx.fillText(gl[g].t, ox + pad + gl[g].x, ys[i]);
+  }
+
+  /* break marks */
+  if(S.ovBreaks){
+    for(i=0;i<lines.length;i++){
+      ctx.fillStyle = lines[i].hyphen ? "rgba(216,100,60,.9)" : "rgba(25,21,17,.26)";
+      ctx.fillRect(ox+pad+lines[i].width+1.5, ys[i]-S.fsize*0.78, 2, S.fsize*0.95);
+    }
+  }
+
+  /* ratio gutter */
+  if(S.ovRatio){
+    ctx.font = '600 9px ' + FAMS.mono;
+    for(i=0;i<lines.length;i++){
+      var Lr = lines[i];
+      if(Lr.last){ continue; }
+      var bw = Math.min(pad-10, Math.abs(Lr.ratio) / 2.4 * (pad-12));
+      ctx.fillStyle = hexA(FITCOL[Lr.fitness], .55);
+      if(Lr.ratio >= 0) ctx.fillRect(ox+pad+LW+5, ys[i]-lh*0.62, Math.max(1.5,bw), 3);
+      else ctx.fillRect(ox+pad+LW+5, ys[i]-lh*0.62, Math.max(1.5,bw), 3);
+      if(pad >= 32){
+        ctx.fillStyle = "rgba(25,21,17,.40)";
+        ctx.textAlign = "right";
+        ctx.fillText((Lr.ratio>=0?"+":"") + Lr.ratio.toFixed(2), ox+pad-7, ys[i]);
+        ctx.textAlign = "left";
+      }
+    }
+  }
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+}
+function hexA(hex, a){
+  var n = parseInt(hex.slice(1),16);
+  return "rgba(" + ((n>>16)&255) + "," + ((n>>8)&255) + "," + (n&255) + "," + a + ")";
+}
+
+/* ---------------------------------------------------------------- */
+/* stats                                                              */
+/* ---------------------------------------------------------------- */
+function el(id){ return document.getElementById(id); }
+
+function updateStats(data, LW){
+  var lines = (S.mode === "greedy") ? data.greedy : data.optimal;
+  var dem   = (S.mode === "greedy") ? data.greedyDem : data.optimalDem;
+  var hy=0, sum=0, cnt=0, worst=0, i;
+  for(i=0;i<lines.length;i++){
+    if(lines[i].hyphen) hy++;
+    if(lines[i].last) continue;
+    sum += Math.abs(lines[i].ratio); cnt++;
+    if(lines[i].badness > worst) worst = lines[i].badness;
+  }
+  var rivers = findRivers(lines, data.spaceWidth, 1).length;
+
+  el("stLines").textContent = lines.length;
+  el("stDem").textContent = fmt(Math.round(dem));
+  el("stHyph").textContent = hy;
+  el("stAvg").textContent = cnt ? (sum/cnt).toFixed(3) : "0";
+  el("stMax").textContent = fmt(Math.round(worst));
+  el("stRiv").textContent = rivers;
+  var ch = wd("0") || 1;
+  el("stMeas").textContent = Math.round(LW/ch) + " ch";
+
+  cls(el("stAvg"), cnt && sum/cnt < 0.34 ? "good" : (cnt && sum/cnt < 0.75 ? "warn" : "bad"));
+  cls(el("stMax"), worst < 50 ? "good" : (worst < 400 ? "warn" : "bad"));
+  cls(el("stRiv"), rivers === 0 ? "good" : (rivers < 3 ? "warn" : "bad"));
+  cls(el("stHyph"), hy === 0 ? "good" : (hy <= 3 ? "warn" : "bad"));
+
+  if(S.mode === "compare"){
+    var better = data.optimalDem < data.greedyDem;
+    cls(el("stDem"), better ? "good" : "warn");
+  } else cls(el("stDem"), "");
+}
+function cls(node, c){ node.className = c; }
+function fmt(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u2009"); }
+
+/* ---------------------------------------------------------------- */
+/* exports                                                            */
+/* ---------------------------------------------------------------- */
+function toast(msg){
+  var t = el("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast._t); toast._t = setTimeout(function(){ t.classList.remove("on"); }, 1900);
+}
+function dl(blob, name){
+  var u = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = u; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(u); a.remove(); }, 2000);
+}
+function esc(s){
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+function currentLines(){
+  if(!last) return [];
+  return S.mode === "greedy" ? last.greedy : last.optimal;
+}
+
+function exportSVG(){
+  if(!last) return;
+  var lines = currentLines(), LW = last.LW;
+  var pad = Math.max(14, Math.min(54, Math.round(S.fsize*2.4)));
+  var lh = S.fsize * S.lead, paraGap = Math.round(lh*0.35);
+  var h = pad + 20, i, ys = [];
+  for(i=0;i<lines.length;i++){ if(lines[i].paraStart && i>0) h += paraGap; h += lh; ys.push(h); }
+  h += pad;
+  var w = LW + pad*2;
+
+  var out = ['<svg xmlns="http://www.w3.org/2000/svg" width="'+Math.round(w)+'" height="'+Math.round(h)+'" viewBox="0 0 '+Math.round(w)+' '+Math.round(h)+'">'];
+  out.push('<rect width="100%" height="100%" fill="#f7f2e7"/>');
+  out.push('<g font-family="'+esc(FAMS[S.fam])+'" font-size="'+S.fsize+'" fill="#191511">');
+  for(i=0;i<lines.length;i++){
+    var gl = lines[i].glyphs;
+    for(var g=0; g<gl.length; g++){
+      out.push('<text x="'+(pad+gl[g].x).toFixed(2)+'" y="'+ys[i].toFixed(2)+'" xml:space="preserve">'+esc(gl[g].t)+'</text>');
+    }
+  }
+  out.push('</g></svg>');
+  dl(new Blob([out.join("\n")], {type:"image/svg+xml"}), "galley-" + S.mode + ".svg");
+  toast("SVG exported · " + lines.length + " lines");
+}
+
+function exportPNG(){
+  if(!cv.width) return;
+  if(cv.toBlob){
+    cv.toBlob(function(b){
+      if(!b || !b.size){ toast("PNG export failed"); return; }
+      dl(b, "galley-" + S.mode + ".png");
+      toast("PNG exported · " + Math.round(b.size/1024) + " KB");
+    }, "image/png");
+  } else {
+    var u = cv.toDataURL("image/png");
+    var a = document.createElement("a"); a.href=u; a.download="galley.png"; a.click();
+    toast("PNG exported");
+  }
+}
+
+function exportJSON(){
+  if(!last) return;
+  var lines = currentLines();
+  var payload = {
+    generator:"Galley — Line-Breaking Studio",
+    algorithm: S.mode === "greedy" ? "first-fit (greedy)" : "total-fit (Knuth–Plass)",
+    measure_px: Math.round(last.LW * 100)/100,
+    settings: {
+      measure_ch:S.measure, size_px:S.fsize, leading:S.lead, face:S.fam, setting:S.align,
+      tolerance:S.tol, line_penalty:S.lpen, hyphen_penalty:S.hpen,
+      double_hyphen_penalty:S.fpen, fitness_penalty:S.fitpen,
+      looseness:S.loose, hyphenation:S.hyph
+    },
+    totals: {
+      lines:lines.length,
+      demerits: Math.round(S.mode === "greedy" ? last.greedyDem : last.optimalDem),
+      greedy_demerits: Math.round(last.greedyDem),
+      totalfit_demerits: Math.round(last.optimalDem)
+    },
+    lines: lines.map(function(L,i){
+      return {
+        n:i+1, text:L.text, ratio:Math.round(L.ratio*1e4)/1e4,
+        badness:Math.round(L.badness*100)/100,
+        fitness:["tight","decent","loose","very loose"][L.fitness],
+        hyphenated:L.hyphen, last:L.last,
+        set_width:Math.round(L.width*100)/100
+      };
+    })
+  };
+  dl(new Blob([JSON.stringify(payload,null,2)], {type:"application/json"}), "galley-breaks.json");
+  toast("Breaks exported · " + lines.length + " lines");
+}
+
+/* ---------------------------------------------------------------- */
+/* share / persist                                                    */
+/* ---------------------------------------------------------------- */
+var KEY = "galley.v1";
+
+function b64e(str){
+  var bytes = new TextEncoder().encode(str), bin = "";
+  for(var i=0;i<bytes.length;i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function b64d(s){
+  s = s.replace(/-/g,"+").replace(/_/g,"/");
+  while(s.length % 4) s += "=";
+  var bin = atob(s), bytes = new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function snapshot(){
+  var o = {};
+  for(var k in DEFAULTS) if(Object.prototype.hasOwnProperty.call(DEFAULTS,k)) o[k] = S[k];
+  return o;
+}
+function shareLink(){
+  var url = location.origin + location.pathname + "#" + b64e(JSON.stringify(snapshot()));
+  var done = function(){ toast("Share link copied"); };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(done, function(){ location.hash = url.split("#")[1]; toast("Link in address bar"); });
+  } else { location.hash = url.split("#")[1]; toast("Link in address bar"); }
+  history.replaceState(null,"","#"+b64e(JSON.stringify(snapshot())));
+}
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify(snapshot())); }catch(e){}
+}
+function load(){
+  var src = null;
+  if(location.hash.length > 4){
+    try{ src = JSON.parse(b64d(location.hash.slice(1))); }catch(e){ src = null; }
+  }
+  if(!src){
+    try{ var raw = localStorage.getItem(KEY); if(raw) src = JSON.parse(raw); }catch(e){}
+  }
+  if(src && typeof src === "object"){
+    for(var k in DEFAULTS) if(Object.prototype.hasOwnProperty.call(src,k) && typeof src[k] === typeof DEFAULTS[k]) S[k] = src[k];
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* wiring                                                             */
+/* ---------------------------------------------------------------- */
+var RANGES = [
+  ["measure","vMeasure",function(v){ return v + " ch"; },1],
+  ["fsize","vFsize",function(v){ return v + " px"; },1],
+  ["lead","vLead",function(v){ return v.toFixed(2); },2],
+  ["indent","vIndent",function(v){ return v.toFixed(2).replace(/0+$/,"").replace(/\.$/,"") + " em"; },2],
+  ["tol","vTol",function(v){ return v.toFixed(1); },1],
+  ["lpen","vLpen",function(v){ return String(v); },0],
+  ["hpen","vHpen",function(v){ return String(v); },0],
+  ["fpen","vFpen",function(v){ return String(v); },0],
+  ["fitpen","vFitpen",function(v){ return String(v); },0],
+  ["loose","vLoose",function(v){ return (v>0?"+":"") + v; },0]
+];
+var CHECKS = ["hyph","ovHeat","ovRatio","ovRiver","ovBreaks","ovSpaces","ovDiff"];
+
+var raf = 0;
+function schedule(){
+  if(raf) return;
+  raf = requestAnimationFrame(function(){ raf = 0; render(); save(); });
+}
+
+function syncUI(){
+  for(var i=0;i<RANGES.length;i++){
+    var r = RANGES[i], node = el(r[0]);
+    node.value = S[r[0]];
+    el(r[1]).textContent = r[2](Number(S[r[0]]));
+  }
+  for(i=0;i<CHECKS.length;i++) el(CHECKS[i]).checked = !!S[CHECKS[i]];
+
+  var mb = document.querySelectorAll(".modes button");
+  for(i=0;i<mb.length;i++) mb[i].setAttribute("aria-pressed", String(mb[i].dataset.mode === S.mode));
+  var fb = document.querySelectorAll("#famSegs button");
+  for(i=0;i<fb.length;i++) fb[i].setAttribute("aria-pressed", String(fb[i].dataset.fam === S.fam));
+  var ab = document.querySelectorAll("#alignSegs button");
+  for(i=0;i<ab.length;i++) ab[i].setAttribute("aria-pressed", String(ab[i].dataset.align === S.align));
+  el("famTag").textContent = S.fam;
+  el("sample").value = S.sample;
+  if(el("text").value !== S.text) el("text").value = S.text;
+}
+
+function initUI(){
+  var sel = el("sample"), names = Object.keys(SAMPLES), i;
+  for(i=0;i<names.length;i++){
+    var o = document.createElement("option");
+    o.value = names[i]; o.textContent = names[i]; sel.appendChild(o);
+  }
+  var custom = document.createElement("option");
+  custom.value = "Custom"; custom.textContent = "Custom (edited)"; sel.appendChild(custom);
+
+  for(i=0;i<RANGES.length;i++){
+    (function(r){
+      el(r[0]).addEventListener("input", function(){
+        S[r[0]] = Number(this.value);
+        el(r[1]).textContent = r[2](Number(this.value));
+        schedule();
+      });
+    })(RANGES[i]);
+  }
+  for(i=0;i<CHECKS.length;i++){
+    (function(id){
+      el(id).addEventListener("change", function(){ S[id] = this.checked; schedule(); });
+    })(CHECKS[i]);
+  }
+
+  document.querySelector(".modes").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-mode]"); if(!b) return;
+    S.mode = b.dataset.mode; syncUI(); schedule();
+  });
+  el("famSegs").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-fam]"); if(!b) return;
+    S.fam = b.dataset.fam; syncUI(); schedule();
+  });
+  el("alignSegs").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-align]"); if(!b) return;
+    S.align = b.dataset.align; syncUI(); schedule();
+  });
+
+  sel.addEventListener("change", function(){
+    S.sample = this.value;
+    if(SAMPLES[this.value]){ S.text = SAMPLES[this.value]; el("text").value = S.text; }
+    schedule();
+  });
+  el("text").addEventListener("input", function(){
+    S.text = this.value; S.sample = "Custom"; el("sample").value = "Custom"; schedule();
+  });
+
+  el("exSvg").addEventListener("click", exportSVG);
+  el("exPng").addEventListener("click", exportPNG);
+  el("exJson").addEventListener("click", exportJSON);
+  el("share").addEventListener("click", shareLink);
+  el("reset").addEventListener("click", function(){
+    S = Object.assign({}, DEFAULTS);
+    try{ localStorage.removeItem(KEY); }catch(e){}
+    history.replaceState(null,"",location.pathname);
+    syncUI(); schedule(); toast("Defaults restored");
+  });
+
+  el("panelToggle").addEventListener("click", function(){
+    document.body.classList.toggle("panel-open");
+    this.textContent = document.body.classList.contains("panel-open") ? "Close" : "Controls";
+  });
+  stage.addEventListener("pointerdown", function(){
+    if(document.body.classList.contains("panel-open")){
+      document.body.classList.remove("panel-open");
+      el("panelToggle").textContent = "Controls";
+    }
+  });
+
+  document.addEventListener("keydown", function(e){
+    if(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    var k = e.key.toLowerCase();
+    if(k === "1"){ S.mode="greedy"; syncUI(); schedule(); }
+    else if(k === "2"){ S.mode="optimal"; syncUI(); schedule(); }
+    else if(k === "3"){ S.mode="compare"; syncUI(); schedule(); }
+    else if(k === "h"){ S.hyph = !S.hyph; syncUI(); schedule(); }
+    else if(k === "j"){ S.align = S.align === "justify" ? "ragged" : "justify"; syncUI(); schedule(); }
+    else if(k === "s"){ exportSVG(); }
+    else if(k === "[") { S.measure = Math.max(18, S.measure-2); syncUI(); schedule(); }
+    else if(k === "]") { S.measure = Math.min(110, S.measure+2); syncUI(); schedule(); }
+  });
+}
+
+var ro = null;
+function observe(){
+  if(typeof ResizeObserver === "function"){
+    var t = 0;
+    ro = new ResizeObserver(function(){
+      clearTimeout(t); t = setTimeout(schedule, 70);
+    });
+    ro.observe(stage);
+  } else {
+    window.addEventListener("resize", schedule);
+  }
+}
+
+load();
+initUI();
+syncUI();
+render();
+observe();
+window.__galley = { compute:compute, hyphenate:hyphenate, state:function(){ return S; }, last:function(){ return last; } };
+
+})();
+</script>
+</body>
+</html>

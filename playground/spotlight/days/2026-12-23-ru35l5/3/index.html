@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shaping as Lexer — Drop 3 · UI Spotlight Day 195</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;overflow:hidden;color:#e8ecf4;
+    background:radial-gradient(1000px 680px at 74% -12%,#1b1420 0%,transparent 62%),#07080b;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;
+  }
+
+  .layout{position:fixed;inset:0;display:grid;grid-template-columns:1fr 272px}
+  .stage{
+    position:relative;display:flex;flex-direction:column;gap:12px;
+    padding:62px 20px 46px;min-width:0;overflow:hidden;
+  }
+
+  .head{max-width:48rem;flex:0 0 auto}
+  .head .tag{
+    display:inline-block;font:650 10px/1 system-ui;letter-spacing:.26em;text-transform:uppercase;
+    color:#f87171;border:1px solid rgba(248,113,113,.4);border-radius:999px;padding:6px 11px;margin-bottom:12px;
+  }
+  .head h1{margin:0 0 8px;font-size:clamp(21px,3.2vw,31px);line-height:1.12;letter-spacing:-.03em;font-weight:800}
+  .head p{margin:0;color:#8e98ab;line-height:1.62;font-size:13px}
+
+  /* the editor: a transparent textarea over a coloured mirror */
+  .editor{
+    position:relative;flex:1 1 auto;min-height:0;border-radius:14px;overflow:hidden;
+    border:1px solid rgba(255,255,255,.1);background:var(--paper);transition:background .3s;
+  }
+  .editor pre, .editor textarea{
+    margin:0;position:absolute;inset:0;width:100%;height:100%;
+    padding:16px 18px;border:0;outline:none;resize:none;overflow:auto;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    font-size:var(--fs);line-height:1.62;letter-spacing:0;tab-size:2;
+    white-space:pre;word-break:normal;
+  }
+  .editor pre{pointer-events:none;z-index:1;color:var(--plain)}
+  .editor textarea{
+    z-index:2;background:transparent;color:transparent;caret-color:var(--caret);
+    -webkit-text-fill-color:transparent;
+  }
+  .editor textarea::selection{background:rgba(248,113,113,.32)}
+  .editor textarea::-webkit-scrollbar{width:9px;height:9px}
+  .editor textarea::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:9px}
+
+  .t-kw{color:var(--kw)} .t-str{color:var(--str)} .t-num{color:var(--num)}
+  .t-com{color:var(--com);font-style:italic} .t-fn{color:var(--fn)} .t-pun{color:var(--pun)}
+
+  /* four palettes, standing in for the real font's THME axis */
+  body[data-thme="0"]{--paper:#0c0e14;--plain:#c8d2e4;--kw:#c792ea;--str:#c3e88d;--num:#f78c6c;--com:#55707c;--fn:#82aaff;--pun:#89ddff;--caret:#ff6b9d}
+  body[data-thme="1"]{--paper:#141019;--plain:#e4d7ea;--kw:#ff7eb6;--str:#95e6cb;--num:#ffcc66;--com:#75637f;--fn:#73d0ff;--pun:#d4bfff;--caret:#ff7eb6}
+  body[data-thme="2"]{--paper:#0b1210;--plain:#cfe3d8;--kw:#7ee787;--str:#a5d6ff;--num:#ffa657;--com:#55695f;--fn:#d2a8ff;--pun:#79c0ff;--caret:#7ee787}
+  body[data-thme="3"]{--paper:#f6f3ec;--plain:#2d2a26;--kw:#8250df;--str:#0a7c42;--num:#b35309;--com:#938d83;--fn:#0550ae;--pun:#6e5a2f;--caret:#8250df}
+  body[data-thme="3"] .editor{border-color:rgba(0,0,0,.16)}
+  body[data-thme="3"] .editor textarea::selection{background:rgba(130,80,223,.24)}
+
+  .trace{
+    flex:0 0 auto;border-radius:12px;border:1px solid rgba(255,255,255,.09);
+    background:rgba(255,255,255,.03);padding:9px 12px;overflow:hidden;
+  }
+  .trace .lbl{font:650 9px/1 system-ui;letter-spacing:.18em;text-transform:uppercase;color:#646e81;margin-bottom:7px}
+  .trace .win{
+    font:600 12px/1.5 ui-monospace,Menlo,monospace;white-space:pre;overflow:hidden;
+    text-overflow:ellipsis;color:#6d7789;
+  }
+  .trace .win b{color:#fff;background:rgba(248,113,113,.34);border-radius:3px;padding:1px 2px}
+  .trace .win u{text-decoration:none;color:#aab4c6}
+
+  /* chrome */
+  .glass{
+    background:rgba(13,15,22,.72);border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
+  }
+  .back-link{
+    position:fixed;top:14px;left:14px;z-index:60;display:inline-flex;align-items:center;gap:7px;
+    padding:9px 15px;border-radius:999px;text-decoration:none;color:#fff;font:600 12.5px/1 system-ui;
+    transition:transform .2s,border-color .2s;
+  }
+  .back-link:hover{transform:translateX(-2px);border-color:rgba(255,255,255,.4)}
+
+  .panel{
+    border-left:1px solid rgba(255,255,255,.08);background:rgba(10,12,17,.92);
+    overflow-y:auto;overscroll-behavior:contain;padding:14px 12px 24px;
+  }
+  .panel h2{margin:0 0 10px;font:650 9.5px/1 system-ui;letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.55)}
+  .panel .sub{margin:-6px 0 11px;font:500 10.5px/1.5 system-ui;color:#5e6878}
+
+  .rules{display:flex;flex-direction:column;gap:5px;margin-bottom:13px}
+  .rule{
+    display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;cursor:pointer;
+    border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.035);
+    font:600 10.5px/1 system-ui;color:#aab3c4;transition:background .35s,border-color .2s,opacity .2s;
+    user-select:none;
+  }
+  .rule[data-on="0"]{opacity:.4}
+  .rule.hit{background:rgba(248,113,113,.26);border-color:rgba(248,113,113,.6);transition:background 0s}
+  .rule i{width:9px;height:9px;border-radius:3px;flex:0 0 auto}
+  .rule u{text-decoration:none;margin-left:auto;font:600 9.5px/1 ui-monospace,Menlo,monospace;color:#6d7789}
+
+  .ctl{margin-bottom:9px}
+  .ctl label{display:flex;font:600 10.5px/1 system-ui;color:rgba(255,255,255,.6);margin-bottom:5px}
+  .ctl label b{margin-left:auto;color:#fff;font-family:ui-monospace,Menlo,monospace;font-size:10px}
+  .ctl input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:16px;background:transparent;margin:0;cursor:pointer}
+  .ctl input[type=range]::-webkit-slider-runnable-track{height:2px;background:rgba(255,255,255,.22);border-radius:2px}
+  .ctl input[type=range]::-moz-range-track{height:2px;background:rgba(255,255,255,.22);border-radius:2px}
+  .ctl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;margin-top:-4.5px;border-radius:50%;background:#f87171}
+  .ctl input[type=range]::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:#f87171;border:0}
+
+  .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:12px}
+  .seg button{
+    appearance:none;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);
+    color:rgba(255,255,255,.72);font:600 10px/1 ui-monospace,Menlo,monospace;padding:8px 2px;
+    border-radius:7px;cursor:pointer;transition:.14s;
+  }
+  .seg button[aria-pressed="true"]{background:#f87171;color:#2a0909;border-color:#f87171}
+
+  .samples{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:11px}
+  .samples button{
+    appearance:none;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);
+    color:rgba(255,255,255,.76);font:600 10.5px/1 system-ui;padding:8px 4px;border-radius:8px;cursor:pointer;
+  }
+  .samples button:hover{background:rgba(255,255,255,.15);color:#fff}
+
+  .stat{font:600 10px/1.6 ui-monospace,Menlo,monospace;color:#616b7d;border-top:1px solid rgba(255,255,255,.08);padding-top:9px}
+
+  footer{
+    position:fixed;left:0;bottom:0;right:272px;z-index:55;text-align:center;
+    padding:9px 14px;font:500 10.5px/1.4 system-ui;color:rgba(255,255,255,.42);
+    background:linear-gradient(to top,rgba(5,6,9,.9),transparent);
+  }
+  footer a{color:rgba(255,255,255,.62)}
+
+  @media(max-width:880px){
+    body{overflow:auto}
+    .layout{position:static;display:block}
+    .stage{height:auto;padding:62px 14px 16px}
+    .editor{height:48vh;min-height:300px}
+    .panel{border-left:0;border-top:1px solid rgba(255,255,255,.08)}
+    footer{position:static;right:0;background:none;padding-bottom:26px}
+  }
+</style>
+</head>
+<body data-thme="0" style="--fs:13.5px">
+
+<a href="../" class="back-link glass">← All 5 drops</a>
+
+<div class="layout">
+  <div class="stage">
+    <div class="head">
+      <span class="tag">Typography · the font as the lexer</span>
+      <h1>Colour that comes from shaping, not from parsing.</h1>
+      <p>Geist Mono Highlight paints code by itself — no script, no spans. The colour is baked into
+         the typeface as contextual substitution: the shaper sees a short run of characters around
+         each glyph and picks a coloured variant, which is why its own documentation calls the
+         result approximate. This rebuilds the idea in the open. Every classifier below is local
+         and bounded by the window slider; there is no tokeniser and no state carried across the
+         document. Shrink the window and watch the highlighting fail the way a font's would.</p>
+    </div>
+
+    <div class="editor">
+      <pre id="mirror" aria-hidden="true"></pre>
+      <textarea id="src" spellcheck="false" autocapitalize="off" autocorrect="off"
+                aria-label="Code to shape"></textarea>
+    </div>
+
+    <div class="trace">
+      <div class="lbl">Shaping window at the caret</div>
+      <div class="win" id="win">—</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Substitution rules</h2>
+    <p class="sub">Click a rule to switch it off.</p>
+    <div class="rules" id="rules"></div>
+
+    <div class="ctl">
+      <label>Context window <b id="vWin">40 ch</b></label>
+      <input type="range" id="winSize" min="2" max="80" step="1" value="40">
+    </div>
+    <div class="ctl">
+      <label>Type size <b id="vFs">13.5 px</b></label>
+      <input type="range" id="fs" min="10" max="22" step="0.5" value="13.5">
+    </div>
+
+    <h2 style="margin-top:14px">THME axis</h2>
+    <div class="seg" id="thme">
+      <button data-t="0" aria-pressed="true">0</button>
+      <button data-t="1" aria-pressed="false">1</button>
+      <button data-t="2" aria-pressed="false">2</button>
+      <button data-t="3" aria-pressed="false">3</button>
+    </div>
+
+    <h2>Specimen</h2>
+    <div class="samples" id="samples"></div>
+
+    <div class="stat" id="stat">—</div>
+  </div>
+</div>
+
+<footer>
+  Inspired by <a href="https://geist-mono-highlight.vercel.app/" target="_blank" rel="noopener">Geist Mono Highlight</a>
+  · UI Spotlight Day 195 · Drop #3
+</footer>
+
+<script>
+(function(){
+"use strict";
+
+/* ------------------------------------------------------------------
+   A font cannot parse. OpenType contextual substitution only ever sees
+   a bounded run of glyphs around the one being replaced, which is why
+   a colour font that highlights code can mistake prose for keywords.
+   Every rule here obeys the same limit: it may look at W characters
+   behind the current one and a couple ahead, and nothing else.
+   ------------------------------------------------------------------ */
+
+var SAMPLES = {
+  "JavaScript":
+"// shaping has no parser \u2014 only a window\n" +
+"const palette = { kw: '#c792ea', num: 42, on: true };\n" +
+"\n" +
+"export function shape(text, window) {\n" +
+"  let out = [];\n" +
+"  for (let i = 0; i < text.length; i++) {\n" +
+"    const back = text.slice(Math.max(0, i - window), i);\n" +
+"    out.push(classify(text[i], back));\n" +
+"  }\n" +
+"  return out.join('');\n" +
+"}\n",
+
+  "CSS":
+"/* a colour font carries its themes on an axis */\n" +
+".code {\n" +
+"  font-family: 'Geist Mono Highlight', monospace;\n" +
+"  font-variation-settings: 'THME' 2;\n" +
+"  font-palette: --dark;\n" +
+"  font-size: 13.5px;\n" +
+"  line-height: 1.62;\n" +
+"}\n",
+
+  "Prose":
+"This paragraph is not code at all, but the font cannot know that.\n" +
+"It will still colour the word const wherever it appears, and it reads\n" +
+"42 as a number. A quote opened a few characters ago and never closed\n" +
+"will tint everything after it. That is the honest cost of moving the\n" +
+"lexer into the shaper: no grammar, so no way to opt out.\n",
+
+  "Edge cases":
+"const url = 'https://example.com/a//b';\n" +
+"const re  = \"a 'nested' quote\";\n" +
+"let n = 0x1F + 3.14, ok = true, id2 = 7;\n" +
+"function notAKeyword_const() { return const_like; }\n"
+};
+
+var RULES = [
+  { id:"com", name:"comment",     swatch:"var(--com)", cls:"t-com" },
+  { id:"str", name:"string",      swatch:"var(--str)", cls:"t-str" },
+  { id:"num", name:"number",      swatch:"var(--num)", cls:"t-num" },
+  { id:"kw",  name:"keyword",     swatch:"var(--kw)",  cls:"t-kw"  },
+  { id:"fn",  name:"call",        swatch:"var(--fn)",  cls:"t-fn"  },
+  { id:"pun", name:"punctuation", swatch:"var(--pun)", cls:"t-pun" }
+];
+var CLS = {}; RULES.forEach(function(r){ CLS[r.id] = r.cls; });
+var ON  = {}; RULES.forEach(function(r){ ON[r.id] = true; });
+
+var KW = ("const let var function return export import from if else for while new class "
+        + "extends await async of in true false null undefined typeof this throw try catch "
+        + "switch case break continue default yield void").split(" ");
+var KWSET = {}; KW.forEach(function(k){ KWSET[k] = 1; });
+
+var W = 40;
+
+function isWordCh(c){ return c !== undefined && /[A-Za-z0-9_$]/.test(c); }
+
+/* odd count of unescaped quotes => we are inside a string */
+function openQuote(s){
+  var q = null, esc = false;
+  for(var i=0;i<s.length;i++){
+    var c = s[i];
+    if(esc){ esc = false; continue; }
+    if(c === "\\"){ esc = true; continue; }
+    if(c === "'" || c === '"' || c === "`"){
+      if(q === null) q = c; else if(q === c) q = null;
+    }
+  }
+  return q;
+}
+
+function classify(text, i, counts){
+  var c = text[i];
+  var from = Math.max(0, i - W);
+  var back = text.slice(from, i);
+  var nl = back.lastIndexOf("\n");
+  var line = nl >= 0 ? back.slice(nl + 1) : back;
+
+  if(ON.com){
+    var dbl = line.indexOf("//");
+    if(dbl >= 0 && openQuote(line.slice(0, dbl)) === null){ counts.com++; return "com"; }
+    var open = back.lastIndexOf("/*"), close = back.lastIndexOf("*/");
+    if(open >= 0 && open > close){ counts.com++; return "com"; }
+    if(c === "/" && (text[i+1] === "/" || text[i+1] === "*") && openQuote(line) === null){ counts.com++; return "com"; }
+  }
+
+  if(ON.str){
+    if(openQuote(line) !== null){ counts.str++; return "str"; }
+    if(c === "'" || c === '"' || c === "`"){ counts.str++; return "str"; }
+  }
+
+  if(ON.num && c >= "0" && c <= "9"){
+    var j = i - 1, head = c;
+    while(j >= from && isWordCh(text[j])){ head = text[j] + head; j--; }
+    if(!/^[A-Za-z_$]/.test(head)){ counts.num++; return "num"; }
+  }
+
+  if(isWordCh(c)){
+    var s = i, e = i;
+    while(s - 1 >= from && isWordCh(text[s-1])) s--;
+    while(e + 1 < text.length && (e + 1 - i) < W && isWordCh(text[e+1])) e++;
+    var word = text.slice(s, e + 1);
+    var before = text[s-1] || " ";
+    if(ON.kw && KWSET[word] && before !== "." && before !== "_" && before !== "$"){ counts.kw++; return "kw"; }
+    if(ON.fn){
+      var k = e + 1;
+      while(text[k] === " ") k++;
+      if(text[k] === "("){ counts.fn++; return "fn"; }
+    }
+    return null;
+  }
+
+  if(ON.pun && "{}()[];:,.=+-*/%<>!&|?~^".indexOf(c) >= 0){ counts.pun++; return "pun"; }
+  return null;
+}
+
+/* ---------------- render ---------------- */
+var src = document.getElementById("src");
+var mirror = document.getElementById("mirror");
+var statEl = document.getElementById("stat");
+var winEl = document.getElementById("win");
+var lastCounts = null;
+
+function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+function shape(){
+  var text = src.value;
+  var counts = { com:0, str:0, num:0, kw:0, fn:0, pun:0 };
+  var out = [], run = "", runCls = null, i;
+
+  for(i=0;i<text.length;i++){
+    var id = text[i] === "\n" ? null : classify(text, i, counts);
+    if(id !== runCls){
+      if(run) out.push(runCls ? '<span class="' + CLS[runCls] + '">' + esc(run) + "</span>" : esc(run));
+      run = ""; runCls = id;
+    }
+    run += text[i];
+  }
+  if(run) out.push(runCls ? '<span class="' + CLS[runCls] + '">' + esc(run) + "</span>" : esc(run));
+
+  /* a textarea always keeps a caret line after a trailing newline; the
+     mirror only needs the extra line when the text does not end in one */
+  mirror.innerHTML = out.join("") + (text.slice(-1) === "\n" ? "" : "\n");
+  mirror.scrollTop = src.scrollTop;
+  mirror.scrollLeft = src.scrollLeft;
+
+  var total = 0;
+  RULES.forEach(function(r){
+    var n = counts[r.id];
+    total += n;
+    var row = document.getElementById("rule-" + r.id);
+    if(!row) return;
+    row.querySelector("u").textContent = n;
+    if(lastCounts && n !== lastCounts[r.id]){
+      row.classList.add("hit");
+      (function(el){ setTimeout(function(){ el.classList.remove("hit"); }, 260); })(row);
+    }
+  });
+  lastCounts = counts;
+  statEl.textContent =
+    text.length + " glyphs \u00b7 " + total + " substituted \u00b7 " +
+    Math.round(total / Math.max(1, text.length) * 100) + "% coloured";
+  drawWindow(text);
+}
+
+function drawWindow(text){
+  var caret = src.selectionStart || 0;
+  var from = Math.max(0, caret - W);
+  var back = text.slice(from, caret).replace(/\n/g, "\u00b6");
+  var cur  = (text[caret] === undefined ? " " : text[caret]).replace(/\n/g, "\u00b6");
+  var fwd  = text.slice(caret + 1, caret + 3).replace(/\n/g, "\u00b6");
+  winEl.innerHTML =
+    (from > 0 ? "\u2026" : "") + "<u>" + esc(back) + "</u>" +
+    "<b>" + esc(cur) + "</b>" + esc(fwd) +
+    '  <span style="opacity:.55">[' + (caret - from) + " behind, 2 ahead]</span>";
+}
+
+/* ---------------- panel ---------------- */
+var rulesEl = document.getElementById("rules");
+RULES.forEach(function(r){
+  var d = document.createElement("div");
+  d.className = "rule"; d.id = "rule-" + r.id; d.dataset.on = "1";
+  d.innerHTML = '<i style="background:' + r.swatch + '"></i>' + r.name + "<u>0</u>";
+  d.addEventListener("click", function(){
+    ON[r.id] = !ON[r.id];
+    d.dataset.on = ON[r.id] ? "1" : "0";
+    lastCounts = null;
+    shape();
+  });
+  rulesEl.appendChild(d);
+});
+
+var samplesEl = document.getElementById("samples");
+Object.keys(SAMPLES).forEach(function(name){
+  var b = document.createElement("button");
+  b.textContent = name;
+  b.dataset.sample = name;
+  b.addEventListener("click", function(){ src.value = SAMPLES[name]; lastCounts = null; shape(); });
+  samplesEl.appendChild(b);
+});
+
+document.getElementById("winSize").addEventListener("input", function(){
+  W = Number(this.value);
+  document.getElementById("vWin").textContent = W + " ch";
+  shape();
+});
+document.getElementById("fs").addEventListener("input", function(){
+  document.body.style.setProperty("--fs", this.value + "px");
+  document.getElementById("vFs").textContent = this.value + " px";
+});
+document.getElementById("thme").addEventListener("click", function(e){
+  var b = e.target.closest("button[data-t]"); if(!b) return;
+  document.body.dataset.thme = b.dataset.t;
+  var all = this.querySelectorAll("button");
+  for(var i=0;i<all.length;i++) all[i].setAttribute("aria-pressed", String(all[i] === b));
+});
+
+src.addEventListener("input", shape);
+src.addEventListener("scroll", function(){
+  mirror.scrollTop = src.scrollTop; mirror.scrollLeft = src.scrollLeft;
+});
+["keyup","click","select"].forEach(function(ev){
+  src.addEventListener(ev, function(){ drawWindow(src.value); });
+});
+
+src.value = SAMPLES["JavaScript"];
+shape();
+
+window.__drop3 = {
+  shape:shape, rules:RULES, on:ON, samples:SAMPLES,
+  setWindow:function(n){ W = n; shape(); },
+  counts:function(){ return lastCounts; }
+};
+})();
+</script>
+</body>
+</html>
