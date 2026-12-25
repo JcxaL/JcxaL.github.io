@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Zplane — Digital Filter Bench</title>
+<meta name="description" content="Drag poles and zeros around the unit circle, watch the response surface deform, hear the filter on live noise, then export the render as a WAV.">
+<style>
+  :root{
+    --bg:#05070c; --panel:#0c1017; --panel2:#0f141d; --line:#1a2130; --txt:#e9edf7; --dim:#8a93a8;
+    --zero:#22d3ee; --pole:#fb7185; --lime:#a3e635; --amber:#fbbf24; --violet:#a78bfa;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;background:
+      radial-gradient(900px 620px at 85% -12%, #0f2740 0%, transparent 62%),
+      radial-gradient(760px 520px at -8% 108%, #2a1030 0%, transparent 60%),
+      var(--bg);
+    color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;overflow:hidden;touch-action:manipulation;
+  }
+  button,select,input,textarea{font-family:inherit}
+  .app{height:100dvh;display:flex;flex-direction:column}
+
+  /* ---------- header ---------- */
+  header.bar{
+    display:flex;align-items:center;gap:12px;padding:9px 14px;flex:0 0 auto;
+    border-bottom:1px solid var(--line);background:rgba(8,11,17,.74);backdrop-filter:blur(12px);
+  }
+  .brand{display:flex;align-items:center;gap:10px;min-width:0}
+  .logo{
+    width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:0 0 auto;
+    background:linear-gradient(145deg,var(--zero),#0e5e73);color:#04131a;font:800 14px/1 ui-monospace,monospace;
+    box-shadow:0 0 18px -4px var(--zero);
+  }
+  .brand h1{margin:0;font-size:15px;letter-spacing:-.02em;font-weight:750;white-space:nowrap}
+  .brand p{margin:0;font:600 10px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.1em;color:var(--dim);text-transform:uppercase}
+  .spacer{flex:1 1 auto}
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.03);
+    font:600 11px/1 ui-monospace,Menlo,monospace;color:var(--dim);white-space:nowrap;
+  }
+  .pill b{color:var(--txt);font-weight:700}
+  .pill.ok{border-color:#1f5e3a;color:var(--lime)}
+  .pill.warn{border-color:#6b3a16;color:var(--amber)}
+  .backlink{
+    text-decoration:none;color:var(--dim);border:1px solid var(--line);border-radius:999px;
+    padding:5px 11px;font:600 11px/1 system-ui;background:rgba(255,255,255,.02);white-space:nowrap;
+  }
+  .backlink:hover{color:var(--txt);border-color:#30405c}
+
+  /* ---------- layout ---------- */
+  main{flex:1 1 auto;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:10px;padding:10px;min-height:0}
+  .stack{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+  .card{
+    background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012));
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;
+    display:flex;flex-direction:column;min-height:0;
+  }
+  .card > .hd{
+    display:flex;align-items:center;gap:8px;padding:7px 11px;border-bottom:1px solid var(--line);
+    font:700 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);
+    flex:0 0 auto;
+  }
+  .hd .tag{margin-left:auto;font:600 10px/1 ui-monospace,monospace;color:#6c7689;text-transform:none;letter-spacing:0}
+  .cv-wrap{position:relative;flex:1 1 auto;min-height:0}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+
+  /* ---------- plane tools ---------- */
+  .tools{
+    position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;z-index:3;
+    padding:5px;border-radius:12px;background:rgba(6,9,14,.66);border:1px solid var(--line);backdrop-filter:blur(8px);
+  }
+  .tbtn{
+    appearance:none;border:1px solid transparent;background:transparent;color:var(--dim);
+    padding:6px 9px;border-radius:8px;font:700 11px/1 system-ui;cursor:pointer;display:flex;align-items:center;gap:5px;
+  }
+  .tbtn .dot{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.8}
+  .tbtn:hover{color:var(--txt);background:rgba(255,255,255,.05)}
+  .tbtn[aria-pressed="true"]{background:rgba(255,255,255,.1);color:var(--txt);border-color:#2c3850}
+  .tbtn[data-tool="zero"][aria-pressed="true"]{color:var(--zero);border-color:#15616f}
+  .tbtn[data-tool="pole"][aria-pressed="true"]{color:var(--pole);border-color:#7a2b3b}
+  .tbtn[data-tool="erase"][aria-pressed="true"]{color:var(--amber);border-color:#6b4a16}
+
+  .planeOpts{
+    position:absolute;right:10px;top:10px;z-index:3;display:flex;flex-direction:column;gap:5px;
+    padding:8px 9px;border-radius:12px;background:rgba(6,9,14,.66);border:1px solid var(--line);backdrop-filter:blur(8px);
+  }
+  .chk{display:flex;align-items:center;gap:7px;font:600 11px/1 system-ui;color:var(--dim);cursor:pointer;white-space:nowrap}
+  .chk input{accent-color:var(--zero);width:13px;height:13px;margin:0}
+  .chk:hover{color:var(--txt)}
+
+  .hint{
+    position:absolute;left:50%;bottom:9px;transform:translateX(-50%);z-index:3;pointer-events:none;
+    font:600 11px/1 system-ui;color:#7c8599;background:rgba(6,9,14,.7);border:1px solid var(--line);
+    padding:5px 11px;border-radius:999px;white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis;
+    transition:opacity .3s;
+  }
+
+  /* ---------- controls ---------- */
+  .ctl{padding:9px 11px;display:flex;flex-direction:column;gap:9px;flex:0 0 auto}
+  .row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+  .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}
+  .chips::-webkit-scrollbar{height:5px}
+  .chips::-webkit-scrollbar-thumb{background:#223049;border-radius:4px}
+  .chip{
+    appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--dim);
+    padding:6px 11px;border-radius:999px;font:650 11px/1 system-ui;cursor:pointer;white-space:nowrap;flex:0 0 auto;
+    transition:transform .14s cubic-bezier(.2,1.5,.4,1),color .14s,border-color .14s;
+  }
+  .chip:hover{color:var(--txt);border-color:#2e3a52}
+  .chip:active{transform:scale(.94)}
+  .chip[aria-pressed="true"]{color:#04131a;background:var(--zero);border-color:var(--zero);font-weight:750}
+
+  .btn{
+    appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);
+    padding:8px 13px;border-radius:10px;font:700 12px/1 system-ui;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+    transition:transform .14s cubic-bezier(.2,1.5,.4,1),background .15s,border-color .15s;
+  }
+  .btn:hover{background:rgba(255,255,255,.08);border-color:#30405c}
+  .btn:active{transform:scale(.95)}
+  .btn.primary{background:linear-gradient(160deg,var(--zero),#0b6a80);color:#04131a;border-color:transparent;box-shadow:0 6px 20px -10px var(--zero)}
+  .btn.primary.on{background:linear-gradient(160deg,var(--pole),#8d2a3c);color:#2a0710;box-shadow:0 6px 20px -10px var(--pole)}
+  .btn.ghost{background:transparent}
+  .btn:disabled{opacity:.42;cursor:not-allowed}
+
+  .sl{display:flex;align-items:center;gap:8px;flex:1 1 150px;min-width:132px}
+  .sl label{font:650 10px/1 ui-monospace,monospace;letter-spacing:.07em;color:var(--dim);text-transform:uppercase;white-space:nowrap}
+  .sl input[type=range]{
+    -webkit-appearance:none;appearance:none;flex:1 1 auto;height:3px;border-radius:3px;background:#222d42;outline:none;min-width:48px;
+  }
+  .sl input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--txt);
+    box-shadow:0 0 0 3px rgba(34,211,238,.22);cursor:pointer;
+  }
+  .sl input[type=range]::-moz-range-thumb{
+    width:15px;height:15px;border:0;border-radius:50%;background:var(--txt);box-shadow:0 0 0 3px rgba(34,211,238,.22);cursor:pointer;
+  }
+  .sl .val{font:700 11px/1 ui-monospace,monospace;color:var(--txt);min-width:46px;text-align:right}
+  select.sel{
+    appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);
+    padding:8px 26px 8px 10px;border-radius:10px;font:650 12px/1 system-ui;cursor:pointer;
+    background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);
+    background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+  }
+
+  /* ---------- modal ---------- */
+  .veil{
+    position:fixed;inset:0;z-index:40;background:rgba(3,5,9,.72);backdrop-filter:blur(6px);
+    display:grid;place-items:center;padding:18px;opacity:0;pointer-events:none;transition:opacity .22s;
+  }
+  .veil.on{opacity:1;pointer-events:auto}
+  .sheet{
+    width:min(620px,100%);max-height:84dvh;overflow:auto;background:var(--panel);border:1px solid var(--line);
+    border-radius:16px;padding:16px;transform:translateY(14px) scale(.97);transition:transform .26s cubic-bezier(.2,1,.3,1);
+    box-shadow:0 30px 70px -30px #000;
+  }
+  .veil.on .sheet{transform:none}
+  .sheet h2{margin:0 0 4px;font-size:16px;letter-spacing:-.01em}
+  .sheet p.sub{margin:0 0 12px;color:var(--dim);font-size:12.5px;line-height:1.5}
+  .sheet textarea{
+    width:100%;height:190px;background:#070a10;border:1px solid var(--line);border-radius:10px;color:var(--lime);
+    font:12px/1.55 ui-monospace,Menlo,monospace;padding:11px;resize:vertical;
+  }
+  .saveList{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px}
+  .saveItem{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:rgba(255,255,255,.02)}
+  .saveItem .nm{flex:1 1 auto;font:650 12px/1.2 system-ui;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .saveItem .mt{font:600 10px/1 ui-monospace,monospace;color:var(--dim)}
+  .mini{appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--dim);border-radius:8px;padding:5px 9px;font:650 11px/1 system-ui;cursor:pointer}
+  .mini:hover{color:var(--txt)}
+  .mini.red:hover{color:var(--pole);border-color:#6b2231}
+  input.txt{
+    flex:1 1 auto;background:#070a10;border:1px solid var(--line);border-radius:10px;color:var(--txt);
+    padding:9px 11px;font:600 12px/1 system-ui;min-width:0;
+  }
+
+  .toast{
+    position:fixed;left:50%;bottom:20px;transform:translate(-50%,16px);z-index:60;
+    background:rgba(10,14,21,.95);border:1px solid var(--line);border-radius:999px;padding:9px 16px;
+    font:650 12px/1 system-ui;color:var(--txt);opacity:0;pointer-events:none;transition:all .26s cubic-bezier(.2,1,.3,1);
+    box-shadow:0 14px 40px -18px #000;max-width:92vw;text-align:center;
+  }
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:900px){
+    main{grid-template-columns:minmax(0,1fr);grid-auto-rows:min-content;overflow-y:auto;-webkit-overflow-scrolling:touch}
+    main > .stack{min-height:0;height:auto}
+    main > .stack > .card{flex:0 0 auto !important}
+    .w-plane{height:min(92vw,440px)}
+    .w-mag{height:190px}
+    .w-phase{height:132px}
+    .w-imp{height:140px}
+    .planeOpts{padding:6px 7px;gap:3px}
+    .chk{font-size:10px}
+    .brand p{display:none}
+    .tools{left:8px;top:8px;gap:4px;padding:4px}
+    .tbtn{padding:6px 8px;font-size:10.5px}
+  }
+  @media (max-width:620px){
+    .pill.sr{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="brand">
+      <div class="logo">z</div>
+      <div>
+        <h1>Zplane</h1>
+        <p>Filter Bench</p>
+      </div>
+    </div>
+    <span class="pill sr">Fs <b id="fsLbl">44.1k</b></span>
+    <span class="pill" id="orderPill">order <b>0</b></span>
+    <span class="pill ok" id="stabPill">stable</span>
+    <div class="spacer"></div>
+    <a class="backlink" href="../../">← Playground</a>
+  </header>
+
+  <main>
+    <!-- LEFT: z-plane -->
+    <div class="stack">
+      <div class="card" style="flex:1 1 auto">
+        <div class="hd">z-plane <span class="tag" id="planeTag">drag a root</span></div>
+        <div class="cv-wrap w-plane">
+          <canvas id="plane"></canvas>
+          <div class="tools">
+            <button class="tbtn" data-tool="move" aria-pressed="true">✥ Move</button>
+            <button class="tbtn" data-tool="zero" aria-pressed="false"><span class="dot"></span>Zero</button>
+            <button class="tbtn" data-tool="pole" aria-pressed="false"><span class="dot"></span>Pole</button>
+            <button class="tbtn" data-tool="erase" aria-pressed="false">⌫</button>
+          </div>
+          <div class="planeOpts">
+            <label class="chk"><input type="checkbox" id="optSurface" checked>surface</label>
+            <label class="chk"><input type="checkbox" id="optSnapC">snap circle</label>
+            <label class="chk"><input type="checkbox" id="optGrid" checked>grid</label>
+          </div>
+          <div class="hint" id="hint">Drag the ✕ poles and ○ zeros — the response updates live</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="ctl">
+          <div class="chips" id="presets"></div>
+          <div class="row">
+            <button class="btn primary" id="play">▶ Audition</button>
+            <select class="sel" id="src">
+              <option value="noise">Pink noise</option>
+              <option value="white">White noise</option>
+              <option value="pulse">Impulse train</option>
+              <option value="saw">Sawtooth</option>
+              <option value="sweep">Sine sweep</option>
+            </select>
+            <div class="sl"><label>Pitch</label><input type="range" id="pitch" min="40" max="900" step="1" value="110"><span class="val" id="pitchV">110Hz</span></div>
+            <div class="sl"><label>Out</label><input type="range" id="vol" min="0" max="100" step="1" value="62"><span class="val" id="volV">-8dB</span></div>
+          </div>
+          <div class="row">
+            <button class="btn ghost" id="bWav">⤓ WAV</button>
+            <button class="btn ghost" id="bPng">⤓ PNG</button>
+            <button class="btn ghost" id="bCode">&lt;/&gt; Coefficients</button>
+            <button class="btn ghost" id="bSave">★ Designs</button>
+            <button class="btn ghost" id="bLink">↗ Share</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: responses -->
+    <div class="stack">
+      <div class="card" style="flex:1.25 1 0">
+        <div class="hd">Magnitude <span class="tag" id="magTag">dB · log f</span></div>
+        <div class="cv-wrap w-mag"><canvas id="mag"></canvas>
+          <div class="planeOpts" style="right:8px;top:8px">
+            <label class="chk"><input type="checkbox" id="optLog" checked>log f</label>
+            <label class="chk"><input type="checkbox" id="optMeas" checked>measured</label>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="flex:.8 1 0">
+        <div class="hd">Phase <span class="tag">−π … π</span></div>
+        <div class="cv-wrap w-phase"><canvas id="phase"></canvas></div>
+      </div>
+      <div class="card" style="flex:.9 1 0">
+        <div class="hd">Impulse response <span class="tag" id="irTag">256 samples</span></div>
+        <div class="cv-wrap w-imp"><canvas id="imp"></canvas></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="veil" id="veil"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ============================ constants ============================ */
+var FS = 44100;                 // display/export sample rate
+var MAXR = 6;                   // max stored roots per kind (conjugates implied)
+var LS_CUR = "zplane_cur_v1";
+var LS_LIB = "zplane_lib_v1";
+
+var TAU = Math.PI * 2;
+
+/* ============================ state ============================ */
+var S = {
+  zeros: [],      // {re, im}  im >= 0 ; im>0 implies conjugate pair
+  poles: [],
+  tool: "move",
+  surface: true,
+  snapC: false,
+  grid: true,
+  logF: true,
+  meas: true,
+  src: "noise",
+  pitch: 110,
+  vol: 62,
+  preset: "reso"
+};
+
+var coef = { b:[1], a:[1], order:0, stable:true, gain:1 };
+var dirty = true;          // response needs recompute
+var surfDirty = true;
+var dragging = null;       // {list, idx}
+var hoverHit = null;
+var playing = false;
+var measData = null;
+
+/* ============================ presets ============================ */
+function P(re, im){ return {re:re, im:im}; }
+function ang(hz){ return TAU * hz / FS; }
+function polar(r, a){ return P(r*Math.cos(a), r*Math.sin(a)); }
+
+var PRESETS = [
+  { id:"reso",  name:"Resonator",  zeros:[P(1,0),P(-1,0)],                 poles:[polar(.965, ang(440))] },
+  { id:"lp",    name:"Lowpass",    zeros:[P(-1,0),P(-1,0)],                poles:[polar(.82, ang(900)), polar(.62, ang(300))] },
+  { id:"hp",    name:"Highpass",   zeros:[P(1,0),P(1,0)],                  poles:[polar(.85, ang(14000)), polar(.6, ang(19000))] },
+  { id:"bp",    name:"Bandpass",   zeros:[P(1,0),P(-1,0)],                 poles:[polar(.93, ang(1200)), polar(.78, ang(2400))] },
+  { id:"notch", name:"Notch 1k",   zeros:[polar(1, ang(1000))],            poles:[polar(.93, ang(1000))] },
+  { id:"comb",  name:"Comb",       zeros:[polar(1,.42),polar(1,1.26),polar(1,2.1),polar(1,2.94)], poles:[polar(.7,.84),polar(.7,1.68),polar(.7,2.52)] },
+  { id:"allp",  name:"Allpass",    zeros:[polar(1/.72, 1.1)],              poles:[polar(.72, 1.1)] },
+  { id:"vowel", name:"Vowel /a/",  zeros:[P(1,0),P(-1,0)],                 poles:[polar(.975, ang(730)), polar(.965, ang(1090)), polar(.93, ang(2440))] },
+  { id:"tele",  name:"Telephone",  zeros:[P(1,0),P(1,0),P(-1,0),P(-1,0)],  poles:[polar(.9, ang(430)), polar(.86, ang(3100))] }
+];
+
+function loadPreset(id){
+  var p = null, i;
+  for(i=0;i<PRESETS.length;i++) if(PRESETS[i].id===id) p = PRESETS[i];
+  if(!p) return;
+  S.preset = id;
+  S.zeros = p.zeros.map(function(r){ return P(r.re, r.im); });
+  S.poles = p.poles.map(function(r){ return clampPole(P(r.re, r.im)); });
+  markAll();
+  syncPresetChips();
+}
+
+/* ============================ math ============================ */
+function clampPole(p){
+  var r = Math.hypot(p.re, p.im);
+  if(r > 0.9985){ var k = 0.9985 / (r||1e-9); p.re *= k; p.im *= k; }
+  if(p.im < 0) p.im = -p.im;
+  return p;
+}
+function clampRoot(p, isPole){
+  if(p.im < 0) p.im = -p.im;
+  if(Math.abs(p.im) < 0.012) p.im = 0;                 // snap to real axis
+  var r = Math.hypot(p.re, p.im);
+  if(r > 3.2){ var k = 3.2/r; p.re*=k; p.im*=k; }
+  if(isPole) clampPole(p);
+  return p;
+}
+
+/* polynomial (descending powers of z) from roots with implied conjugates */
+function polyMul(a, b){
+  var out = new Array(a.length + b.length - 1).fill(0), i, j;
+  for(i=0;i<a.length;i++) for(j=0;j<b.length;j++) out[i+j] += a[i]*b[j];
+  return out;
+}
+function polyFromRoots(roots){
+  var c = [1], i, r;
+  for(i=0;i<roots.length;i++){
+    r = roots[i];
+    if(r.im === 0) c = polyMul(c, [1, -r.re]);
+    else c = polyMul(c, [1, -2*r.re, r.re*r.re + r.im*r.im]);
+  }
+  return c;
+}
+function degOf(roots){
+  var d = 0, i;
+  for(i=0;i<roots.length;i++) d += (roots[i].im === 0) ? 1 : 2;
+  return d;
+}
+
+/* |H| and arg(H) on the unit circle, straight from the roots */
+function responseAt(w){
+  var cr = Math.cos(w), ci = Math.sin(w);
+  var mag = 1, ph = 0, i, r, dr, di, m;
+  for(i=0;i<S.zeros.length;i++){
+    r = S.zeros[i];
+    dr = cr - r.re; di = ci - r.im;
+    m = Math.hypot(dr, di); mag *= m; ph += Math.atan2(di, dr);
+    if(r.im !== 0){ dr = cr - r.re; di = ci + r.im; m = Math.hypot(dr, di); mag *= m; ph += Math.atan2(di, dr); }
+  }
+  for(i=0;i<S.poles.length;i++){
+    r = S.poles[i];
+    dr = cr - r.re; di = ci - r.im;
+    m = Math.hypot(dr, di) || 1e-9; mag /= m; ph -= Math.atan2(di, dr);
+    if(r.im !== 0){ dr = cr - r.re; di = ci + r.im; m = Math.hypot(dr, di) || 1e-9; mag /= m; ph -= Math.atan2(di, dr); }
+  }
+  return [mag, ph];
+}
+/* |H(z)| anywhere on the plane (for the surface) */
+function magAt(x, y){
+  var mag = 1, i, r, dr, di;
+  for(i=0;i<S.zeros.length;i++){
+    r = S.zeros[i];
+    dr = x-r.re; di = y-r.im; mag *= Math.sqrt(dr*dr+di*di);
+    if(r.im!==0){ di = y+r.im; mag *= Math.sqrt(dr*dr+di*di); }
+  }
+  for(i=0;i<S.poles.length;i++){
+    r = S.poles[i];
+    dr = x-r.re; di = y-r.im; mag /= Math.sqrt(dr*dr+di*di) || 1e-9;
+    if(r.im!==0){ di = y+r.im; mag /= Math.sqrt(dr*dr+di*di) || 1e-9; }
+  }
+  return mag;
+}
+
+var NRESP = 512;
+var respMag = new Float32Array(NRESP);
+var respPh  = new Float32Array(NRESP);
+var impulse = new Float32Array(256);
+
+function recompute(){
+  var i, w, rr, peak = 0;
+  for(i=0;i<NRESP;i++){
+    w = Math.PI * i / (NRESP-1);
+    rr = responseAt(w);
+    respMag[i] = rr[0]; respPh[i] = rr[1];
+    if(rr[0] > peak) peak = rr[0];
+  }
+  var g = peak > 1e-12 ? 1/peak : 1;
+  coef.gain = g;
+  for(i=0;i<NRESP;i++) respMag[i] *= g;
+
+  // coefficients — pad with poles at the origin so the filter stays causal
+  var bz = polyFromRoots(S.zeros), az = polyFromRoots(S.poles);
+  var M = degOf(S.zeros), N = degOf(S.poles);
+  if(M > N){ var pad = M - N, k; for(k=0;k<pad;k++) az = az.concat([0]); N = M; }
+  while(bz.length < az.length) bz = [0].concat(bz);
+  var b = bz.map(function(v){ return v * g; }), a = az.slice();
+  if(Math.abs(a[0]) < 1e-12) a[0] = 1;
+  coef.b = b; coef.a = a;
+  coef.order = Math.max(M, N);
+
+  // stability: every pole strictly inside
+  var st = true;
+  for(i=0;i<S.poles.length;i++) if(Math.hypot(S.poles[i].re, S.poles[i].im) >= 1) st = false;
+  coef.stable = st;
+
+  // impulse response by direct-form difference equation
+  var L = impulse.length, n, j, acc, y = new Float32Array(L), x;
+  for(n=0;n<L;n++){
+    x = (n===0) ? 1 : 0;
+    acc = 0;
+    for(j=0;j<b.length;j++) if(n-j >= 0) acc += b[j] * ((n-j)===0 ? 1 : 0);
+    for(j=1;j<a.length;j++) if(n-j >= 0) acc -= a[j] * y[n-j];
+    y[n] = acc / a[0];
+    if(!isFinite(y[n])) y[n] = 0;
+  }
+  impulse = y;
+
+  dirty = false;
+  var op = document.getElementById("orderPill");
+  op.innerHTML = 'order <b>' + coef.order + '</b>';
+  var sp = document.getElementById("stabPill");
+  sp.className = "pill " + (st ? "ok" : "warn");
+  sp.textContent = st ? "stable" : "unstable";
+  saveCurrent();
+}
+
+function markAll(){ dirty = true; surfDirty = true; scheduleFilter(); }
+
+/* ============================ canvases ============================ */
+function mkCanvas(id){
+  var c = document.getElementById(id), x = c.getContext("2d");
+  return { el:c, ctx:x, w:0, h:0, dpr:1 };
+}
+var CP = mkCanvas("plane"), CM = mkCanvas("mag"), CF = mkCanvas("phase"), CI = mkCanvas("imp");
+var surf = document.createElement("canvas");
+var surfCtx = surf.getContext("2d");
+
+function fit(c){
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  var r = c.el.getBoundingClientRect();
+  var w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  if(c.w === w && c.h === h && c.dpr === dpr) return false;
+  c.w = w; c.h = h; c.dpr = dpr;
+  c.el.width = Math.round(w*dpr); c.el.height = Math.round(h*dpr);
+  c.ctx.setTransform(dpr,0,0,dpr,0,0);
+  return true;
+}
+function fitAll(){
+  var ch = false;
+  [CP,CM,CF,CI].forEach(function(c){ if(fit(c)) ch = true; });
+  if(ch) surfDirty = true;
+}
+window.addEventListener("resize", fitAll);
+
+/* ---- plane mapping ---- */
+var VIEW = 1.75;   // half-extent of the plane view
+function planeGeom(){
+  var pad = 14;
+  var s = Math.min(CP.w, CP.h) / 2 - pad;
+  return { cx: CP.w/2, cy: CP.h/2, s: s / VIEW };
+}
+function toPx(re, im){ var g = planeGeom(); return [g.cx + re*g.s, g.cy - im*g.s]; }
+function toZ(px, py){ var g = planeGeom(); return [(px-g.cx)/g.s, -(py-g.cy)/g.s]; }
+
+/* ---- magnitude surface ---- */
+var SURF = 176;
+var surfL = new Float32Array(SURF*SURF);
+var surfBounds = { x0:-VIEW, x1:VIEW, y0:-VIEW, y1:VIEW };
+function drawSurface(){
+  // cover the whole visible canvas, not just the unit square
+  var a = toZ(0, 0), b = toZ(CP.w, CP.h);
+  surfBounds = { x0:a[0], x1:b[0], y0:b[1], y1:a[1] };
+  surf.width = SURF; surf.height = SURF;
+  var img = surfCtx.createImageData(SURF, SURF);
+  var d = img.data, i, j, x, y, m, t, c, p = 0, L;
+  var lo = 1e9, hi = -1e9;
+  for(j=0;j<SURF;j++){
+    y = surfBounds.y1 - (surfBounds.y1 - surfBounds.y0) * (j + .5) / SURF;
+    for(i=0;i<SURF;i++){
+      x = surfBounds.x0 + (surfBounds.x1 - surfBounds.x0) * (i + .5) / SURF;
+      m = magAt(x, y);
+      L = Math.log(m + 1e-12) / Math.LN10;
+      if(!isFinite(L)) L = -12;
+      surfL[j*SURF + i] = L;
+      if(L < lo) lo = L;
+      if(L > hi) hi = L;
+    }
+  }
+  // auto-range on percentiles — a single pole spike must not black out the field
+  var sample = [], k;
+  for(k=0;k<surfL.length;k+=7) sample.push(surfL[k]);
+  sample.sort(function(u,v){ return u-v; });
+  var pick = function(q){ return sample[Math.max(0, Math.min(sample.length-1, Math.round(q*(sample.length-1))))]; };
+  hi = pick(0.997); lo = pick(0.03);
+  if(!isFinite(lo) || !isFinite(hi) || hi - lo < 0.35){ hi = (isFinite(hi)?hi:0) + 0.35; lo = hi - 1.2; }
+  if(hi - lo > 3.4) lo = hi - 3.4;
+  var inv = 1 / (hi - lo);
+  for(j=0;j<SURF;j++){
+    for(i=0;i<SURF;i++){
+      L = surfL[j*SURF + i];
+      t = (L - lo) * inv;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      t = t * t * (1.32 - 0.32 * t);        // gamma: keep the peaks from blowing out
+      c = ramp(t);
+      // iso-magnitude contours every 6 dB
+      var band = Math.abs(((L * 20 / 6) % 1 + 1) % 1 - 0.5) * 2;
+      var lift = 1 + 0.2 * Math.pow(band, 8);
+      d[p++] = Math.min(255, c[0]*lift)|0; d[p++] = Math.min(255, c[1]*lift)|0; d[p++] = Math.min(255, c[2]*lift)|0; d[p++] = 255;
+    }
+  }
+  surfCtx.putImageData(img, 0, 0);
+  surfDirty = false;
+}
+var STOPS = [
+  [0.00,  5,  8, 16],
+  [0.22, 28, 20, 72],
+  [0.42, 76, 36,124],
+  [0.60, 20,110,160],
+  [0.76, 34,211,238],
+  [0.90,186,246,206],
+  [1.00,255,255,255]
+];
+function ramp(t){
+  var i, a, b, f;
+  for(i=0;i<STOPS.length-1;i++){
+    if(t <= STOPS[i+1][0]){
+      a = STOPS[i]; b = STOPS[i+1];
+      f = (t - a[0]) / (b[0] - a[0] || 1);
+      return [a[1]+(b[1]-a[1])*f|0, a[2]+(b[2]-a[2])*f|0, a[3]+(b[3]-a[3])*f|0];
+    }
+  }
+  a = STOPS[STOPS.length-1];
+  return [a[1], a[2], a[3]];
+}
+
+function drawPlane(){
+  var x = CP.ctx, g = planeGeom(), i, p, px;
+  x.clearRect(0,0,CP.w,CP.h);
+  x.fillStyle = "#070a10"; x.fillRect(0,0,CP.w,CP.h);
+
+  if(S.surface){
+    if(surfDirty) drawSurface();
+    x.save();
+    x.globalAlpha = .96;
+    x.imageSmoothingEnabled = true;
+    x.drawImage(surf, 0, 0, CP.w, CP.h);
+    x.restore();
+  }
+
+  // grid
+  if(S.grid){
+    x.strokeStyle = "rgba(160,190,230,.1)"; x.lineWidth = 1;
+    x.beginPath();
+    for(i=-3;i<=3;i++){
+      if(i===0) continue;
+      p = toPx(i*0.5, 0); x.moveTo(Math.round(p[0])+.5, 0); x.lineTo(Math.round(p[0])+.5, CP.h);
+      p = toPx(0, i*0.5); x.moveTo(0, Math.round(p[1])+.5); x.lineTo(CP.w, Math.round(p[1])+.5);
+    }
+    x.stroke();
+  }
+  // axes
+  x.strokeStyle = "rgba(190,215,255,.33)"; x.lineWidth = 1;
+  x.beginPath();
+  p = toPx(0,0);
+  x.moveTo(0, Math.round(p[1])+.5); x.lineTo(CP.w, Math.round(p[1])+.5);
+  x.moveTo(Math.round(p[0])+.5, 0); x.lineTo(Math.round(p[0])+.5, CP.h);
+  x.stroke();
+
+  // unit circle
+  x.strokeStyle = "rgba(233,237,247,.85)"; x.lineWidth = 1.6;
+  x.beginPath(); x.arc(g.cx, g.cy, g.s, 0, TAU); x.stroke();
+
+  // frequency ticks on the circle
+  x.fillStyle = "rgba(233,237,247,.5)";
+  x.font = "600 9px ui-monospace,Menlo,monospace";
+  var marks = [100, 1000, 5000, 10000, 20000];
+  for(i=0;i<marks.length;i++){
+    var w = ang(marks[i]);
+    if(w > Math.PI) continue;
+    var cxp = g.cx + Math.cos(w)*g.s, cyp = g.cy - Math.sin(w)*g.s;
+    x.beginPath(); x.arc(cxp, cyp, 1.8, 0, TAU); x.fill();
+    var lx = g.cx + Math.cos(w)*(g.s+11), ly = g.cy - Math.sin(w)*(g.s+11);
+    x.save();
+    x.textAlign = Math.cos(w) < -0.3 ? "right" : (Math.cos(w) > 0.3 ? "left" : "center");
+    x.textBaseline = "middle";
+    x.globalAlpha = .75;
+    x.fillText(marks[i] >= 1000 ? (marks[i]/1000) + "k" : marks[i] + "", lx, ly);
+    x.restore();
+  }
+
+  // current frequency cursor (follows playback sweep-ish highlight on hover)
+  // roots
+  drawRoots(x, S.poles, true);
+  drawRoots(x, S.zeros, false);
+}
+
+function drawRoots(x, list, isPole){
+  var i, r, p, R = 9, col = isPole ? "#fb7185" : "#22d3ee";
+  for(i=0;i<list.length;i++){
+    r = list[i];
+    var reps = r.im === 0 ? [r.im] : [r.im, -r.im];
+    for(var k=0;k<reps.length;k++){
+      p = toPx(r.re, reps[k]);
+      var isHot = (hoverHit && hoverHit.list === list && hoverHit.idx === i) ||
+                  (dragging && dragging.list === list && dragging.idx === i);
+      x.save();
+      x.lineWidth = isHot ? 3 : 2.2;
+      x.strokeStyle = col;
+      x.shadowColor = col; x.shadowBlur = isHot ? 16 : 9;
+      if(isPole){
+        x.beginPath();
+        x.moveTo(p[0]-R*.72, p[1]-R*.72); x.lineTo(p[0]+R*.72, p[1]+R*.72);
+        x.moveTo(p[0]+R*.72, p[1]-R*.72); x.lineTo(p[0]-R*.72, p[1]+R*.72);
+        x.stroke();
+      } else {
+        x.beginPath(); x.arc(p[0], p[1], R*.78, 0, TAU); x.stroke();
+      }
+      x.restore();
+      if(k === 1){
+        x.save(); x.globalAlpha = .35; x.strokeStyle = col; x.setLineDash([2,3]);
+        x.beginPath();
+        var pu = toPx(r.re, r.im);
+        x.moveTo(pu[0], pu[1]); x.lineTo(p[0], p[1]); x.stroke(); x.restore();
+      }
+    }
+  }
+}
+
+/* ---- response plots ---- */
+var FLO = 20 / (FS/2);                    // 20 Hz as a fraction of Nyquist
+function xToW(px, w){                     // x pixel -> angular frequency
+  var t = (px - 4) / (w - 8);
+  if(t < 0) t = 0; if(t > 1) t = 1;
+  var f = S.logF ? Math.exp(Math.log(FLO) + (0 - Math.log(FLO)) * t) : t;
+  return Math.PI * f;
+}
+function fToX(f, w){                      // frequency fraction of Nyquist -> x pixel
+  var t = S.logF
+    ? (Math.log(Math.max(f, 1e-6)) - Math.log(FLO)) / (0 - Math.log(FLO))
+    : f;
+  return 4 + t * (w - 8);
+}
+function gridPlot(x, c, lines, fmt){
+  x.clearRect(0,0,c.w,c.h);
+  x.fillStyle = "#070a10"; x.fillRect(0,0,c.w,c.h);
+  x.strokeStyle = "rgba(160,190,230,.09)"; x.lineWidth = 1;
+  x.font = "600 9px ui-monospace,Menlo,monospace"; x.fillStyle = "rgba(190,210,240,.42)";
+  var fr = [100,1000,10000], i, px;
+  x.beginPath();
+  for(i=0;i<fr.length;i++){
+    px = fToX(fr[i]/(FS/2), c.w);
+    x.moveTo(px+.5, 0); x.lineTo(px+.5, c.h);
+  }
+  for(i=0;i<lines.length;i++){
+    var py = lines[i].y;
+    x.moveTo(0, py+.5); x.lineTo(c.w, py+.5);
+  }
+  x.stroke();
+  for(i=0;i<lines.length;i++) if(lines[i].label) x.fillText(lines[i].label, 4, lines[i].y - 3);
+  if(fmt) for(i=0;i<fr.length;i++){
+    px = fToX(fr[i]/(FS/2), c.w);
+    x.save(); x.textAlign="center"; x.globalAlpha=.8;
+    x.fillText(fr[i] >= 1000 ? (fr[i]/1000)+"k" : fr[i]+"", px, c.h - 4);
+    x.restore();
+  }
+}
+
+function drawMag(){
+  var c = CM, x = c.ctx, i, db, py;
+  var TOP = 18, BOT = -66;                       // dB range
+  var ys = [], lv = [12, 0, -12, -24, -36, -48];
+  for(i=0;i<lv.length;i++) ys.push({ y: Math.round((TOP-lv[i])/(TOP-BOT)*c.h), label: lv[i]+"dB" });
+  gridPlot(x, c, ys, true);
+
+  // measured spectrum (analyser)
+  if(S.meas && measData && playing){
+    x.save(); x.globalAlpha = .45; x.strokeStyle = "#a3e635"; x.lineWidth = 1.2;
+    x.beginPath();
+    var n = measData.length, started = false;
+    for(i=1;i<n;i++){
+      var tt = fToX(i/(n-1), c.w);
+      if(tt < 3) continue;
+      db = measData[i];
+      py = (TOP-db)/(TOP-BOT)*c.h;
+      if(!started){ x.moveTo(tt, py); started = true; } else x.lineTo(tt, py);
+    }
+    x.stroke(); x.restore();
+  }
+
+  // designed magnitude — evaluated per pixel so the log axis stays exact
+  var grad = x.createLinearGradient(0,0,0,c.h);
+  grad.addColorStop(0, "rgba(34,211,238,.34)");
+  grad.addColorStop(1, "rgba(34,211,238,0)");
+  x.beginPath();
+  var px0 = 4, px1 = c.w - 4;
+  for(var pxx = px0; pxx <= px1; pxx++){
+    var mg = responseAt(xToW(pxx, c.w))[0] * coef.gain;
+    db = 20 * Math.log(mg + 1e-9) / Math.LN10;
+    py = (TOP-db)/(TOP-BOT)*c.h;
+    if(py < -40) py = -40; if(py > c.h+40) py = c.h+40;
+    if(pxx === px0) x.moveTo(pxx, py); else x.lineTo(pxx, py);
+  }
+  x.save();
+  x.strokeStyle = "#22d3ee"; x.lineWidth = 2; x.lineJoin = "round";
+  x.shadowColor = "rgba(34,211,238,.6)"; x.shadowBlur = 9;
+  x.stroke();
+  x.restore();
+  x.lineTo(px1, c.h); x.lineTo(px0, c.h); x.closePath();
+  x.fillStyle = grad; x.fill();
+}
+
+function drawPhase(){
+  var c = CF, x = c.ctx, i;
+  gridPlot(x, c, [{y:Math.round(c.h*.5), label:"0"}], false);
+  x.save();
+  x.strokeStyle = "#a78bfa"; x.lineWidth = 1.8; x.lineJoin = "round";
+  x.shadowColor = "rgba(167,139,250,.55)"; x.shadowBlur = 8;
+  x.beginPath();
+  var prev = null;
+  for(var pxx = 4; pxx <= c.w-4; pxx++){
+    var ph = responseAt(xToW(pxx, c.w))[1];
+    ph = Math.atan2(Math.sin(ph), Math.cos(ph));
+    var py = c.h*.5 - (ph/Math.PI) * (c.h*.44);
+    if(prev === null || Math.abs(ph - prev) > Math.PI*0.85) x.moveTo(pxx, py);
+    else x.lineTo(pxx, py);
+    prev = ph;
+  }
+  x.stroke(); x.restore();
+}
+
+function drawImp(){
+  var c = CI, x = c.ctx, i, L = impulse.length;
+  x.clearRect(0,0,c.w,c.h);
+  x.fillStyle = "#070a10"; x.fillRect(0,0,c.w,c.h);
+  var mid = c.h*.5, peak = 1e-6;
+  for(i=0;i<L;i++) peak = Math.max(peak, Math.abs(impulse[i]));
+  x.strokeStyle = "rgba(160,190,230,.14)";
+  x.beginPath(); x.moveTo(0, mid+.5); x.lineTo(c.w, mid+.5); x.stroke();
+  var bw = (c.w-8)/L;
+  x.save();
+  x.strokeStyle = coef.stable ? "#a3e635" : "#fbbf24";
+  x.shadowColor = coef.stable ? "rgba(163,230,53,.5)" : "rgba(251,191,36,.5)";
+  x.shadowBlur = 7;
+  x.lineWidth = Math.max(1, Math.min(2.4, bw*.62));
+  x.beginPath();
+  for(i=0;i<L;i++){
+    var pxx = 4 + (i+.5)*bw;
+    var v = impulse[i]/peak;
+    x.moveTo(pxx, mid); x.lineTo(pxx, mid - v*(c.h*.42));
+  }
+  x.stroke(); x.restore();
+  x.fillStyle = "rgba(190,210,240,.42)";
+  x.font = "600 9px ui-monospace,Menlo,monospace";
+  x.fillText("peak " + peak.toFixed(3), 5, 12);
+}
+
+/* ============================ render loop ============================ */
+var rafId = 0;
+function frame(){
+  fitAll();
+  if(dirty) recompute();
+  if(playing && S.meas && analyser) readMeas();
+  drawPlane(); drawMag(); drawPhase(); drawImp();
+  rafId = requestAnimationFrame(frame);
+}
+
+/* ============================ pointer ============================ */
+function hitTest(px, py){
+  var best = null, bd = 20*20, lists = [S.poles, S.zeros], li, i, k;
+  for(li=0; li<2; li++){
+    var list = lists[li];
+    for(i=0;i<list.length;i++){
+      var r = list[i], reps = r.im === 0 ? [r.im] : [r.im, -r.im];
+      for(k=0;k<reps.length;k++){
+        var p = toPx(r.re, reps[k]);
+        var d = (p[0]-px)*(p[0]-px) + (p[1]-py)*(p[1]-py);
+        if(d < bd){ bd = d; best = { list:list, idx:i, isPole: li===0 }; }
+      }
+    }
+  }
+  return best;
+}
+function evPos(e){
+  var r = CP.el.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+CP.el.addEventListener("pointerdown", function(e){
+  var p = evPos(e), hit = hitTest(p[0], p[1]);
+  CP.el.setPointerCapture(e.pointerId);
+  if(S.tool === "erase"){
+    if(hit){ hit.list.splice(hit.idx, 1); markAll(); toast("Root removed"); }
+    return;
+  }
+  if(S.tool === "zero" || S.tool === "pole"){
+    var list = S.tool === "zero" ? S.zeros : S.poles;
+    if(list.length >= MAXR){ toast("Max " + MAXR + " " + S.tool + "s — erase one first"); return; }
+    var z = toZ(p[0], p[1]);
+    var nr = clampRoot(P(z[0], z[1]), S.tool === "pole");
+    if(S.snapC) snapCircle(nr);
+    list.push(nr);
+    dragging = { list:list, idx:list.length-1, isPole: S.tool === "pole" };
+    markAll();
+    return;
+  }
+  if(hit){ dragging = hit; setHint(hit.isPole ? "Pole radius sets resonance Q · angle sets frequency" : "A zero on the circle is a notch at that frequency"); }
+}, {passive:true});
+
+CP.el.addEventListener("pointermove", function(e){
+  var p = evPos(e);
+  if(dragging){
+    var z = toZ(p[0], p[1]);
+    var r = dragging.list[dragging.idx];
+    if(!r) return;
+    r.re = z[0]; r.im = z[1];
+    clampRoot(r, dragging.isPole);
+    if(S.snapC) snapCircle(r);
+    markAll();
+    var rad = Math.hypot(r.re, r.im), a = Math.atan2(Math.abs(r.im), r.re);
+    document.getElementById("planeTag").textContent =
+      "r " + rad.toFixed(3) + " · " + Math.round(a * FS / TAU) + " Hz";
+  } else {
+    hoverHit = hitTest(p[0], p[1]);
+    CP.el.style.cursor = hoverHit ? "grab" : (S.tool === "move" ? "default" : "crosshair");
+  }
+}, {passive:true});
+
+function endDrag(){
+  if(dragging){ dragging = null; rebuildFilter(); }
+}
+CP.el.addEventListener("pointerup", endDrag, {passive:true});
+CP.el.addEventListener("pointercancel", endDrag, {passive:true});
+CP.el.addEventListener("pointerleave", function(){ hoverHit = null; }, {passive:true});
+
+function snapCircle(r){
+  var rad = Math.hypot(r.re, r.im) || 1e-9;
+  if(Math.abs(rad - 1) < 0.16){ r.re /= rad; r.im /= rad; clampRoot(r, false); }
+}
+
+/* ============================ audio ============================ */
+var actx = null, srcNode = null, filtNode = null, outGain = null, analyser = null, measBuf = null;
+var filterTimer = 0;
+
+function ensureCtx(){
+  if(actx) return actx;
+  try { actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: FS }); }
+  catch(err){ actx = new (window.AudioContext || window.webkitAudioContext)(); }
+  outGain = actx.createGain();
+  outGain.gain.value = volToGain(S.vol);
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = .82;
+  measBuf = new Float32Array(analyser.frequencyBinCount);
+  analyser.connect(outGain);
+  outGain.connect(actx.destination);
+  document.getElementById("fsLbl").textContent = (actx.sampleRate/1000).toFixed(1) + "k";
+  return actx;
+}
+function volToGain(v){ return v <= 0 ? 0 : Math.pow(v/100, 2) * 0.9; }
+
+function noiseBuffer(ctx, pink){
+  var len = Math.floor(ctx.sampleRate * 2), buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  var d = buf.getChannelData(0), i;
+  var b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+  for(i=0;i<len;i++){
+    var w = Math.random()*2-1;
+    if(pink){
+      b0 = 0.99886*b0 + w*0.0555179; b1 = 0.99332*b1 + w*0.0750759;
+      b2 = 0.96900*b2 + w*0.1538520; b3 = 0.86650*b3 + w*0.3104856;
+      b4 = 0.55000*b4 + w*0.5329522; b5 = -0.7616*b5 - w*0.0168980;
+      d[i] = (b0+b1+b2+b3+b4+b5+b6 + w*0.5362) * 0.11;
+      b6 = w*0.115926;
+    } else d[i] = w*0.35;
+  }
+  return buf;
+}
+function pulseBuffer(ctx, hz){
+  var len = Math.max(2, Math.floor(ctx.sampleRate / Math.max(20, hz)));
+  var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  var d = buf.getChannelData(0);
+  d[0] = 0.85; if(len > 1) d[1] = -0.2;
+  return buf;
+}
+function sweepBuffer(ctx){
+  var dur = 6, len = Math.floor(ctx.sampleRate*dur), buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  var d = buf.getChannelData(0), f0 = 30, f1 = Math.min(18000, ctx.sampleRate*0.45), i, ph = 0;
+  var K = Math.log(f1/f0);
+  for(i=0;i<len;i++){
+    var t = i/len;
+    var f = f0 * Math.exp(K*t);
+    ph += TAU * f / ctx.sampleRate;
+    var env = Math.min(1, i/2000) * Math.min(1, (len-i)/2000);
+    d[i] = Math.sin(ph) * .3 * env;
+  }
+  return buf;
+}
+
+function makeSource(ctx, kind, pitch){
+  if(kind === "saw"){
+    var o = ctx.createOscillator();
+    o.type = "sawtooth"; o.frequency.value = pitch;
+    var g = ctx.createGain(); g.gain.value = .3;
+    o.connect(g); o.start();
+    return { node:g, stop:function(){ try{o.stop();}catch(e){} } };
+  }
+  var b = ctx.createBufferSource();
+  if(kind === "pulse"){ b.buffer = pulseBuffer(ctx, pitch); b.loop = true; }
+  else if(kind === "sweep"){ b.buffer = sweepBuffer(ctx); b.loop = true; }
+  else b.buffer = noiseBuffer(ctx, kind === "noise");
+  if(kind !== "pulse") b.loop = true;
+  b.start();
+  return { node:b, stop:function(){ try{b.stop();}catch(e){} } };
+}
+
+function safeCoef(){
+  var b = coef.b.slice(), a = coef.a.slice(), i;
+  // IIRFilterNode caps each array at 20 taps and needs finite values
+  if(b.length > 20) b = b.slice(0,20);
+  if(a.length > 20) a = a.slice(0,20);
+  while(b.length < 1) b.push(0);
+  for(i=0;i<b.length;i++) if(!isFinite(b[i])) b[i] = 0;
+  for(i=0;i<a.length;i++) if(!isFinite(a[i])) a[i] = (i===0?1:0);
+  if(Math.abs(a[0]) < 1e-9) a[0] = 1;
+  var any = false;
+  for(i=0;i<b.length;i++) if(b[i] !== 0) any = true;
+  if(!any) b[0] = 1e-6;
+  return [b, a];
+}
+function buildFilterNode(ctx){
+  var ba = safeCoef();
+  try { return ctx.createIIRFilter(ba[0], ba[1]); }
+  catch(err){ var g = ctx.createGain(); g.gain.value = 1; return g; }
+}
+function rebuildFilter(){
+  if(!playing || !actx) return;
+  if(dirty) recompute();
+  var nf = buildFilterNode(actx);
+  try { if(srcNode) srcNode.node.disconnect(); } catch(e){}
+  try { if(filtNode) filtNode.disconnect(); } catch(e){}
+  filtNode = nf;
+  srcNode.node.connect(filtNode);
+  filtNode.connect(analyser);
+}
+function scheduleFilter(){
+  if(!playing) return;
+  if(filterTimer) return;
+  filterTimer = setTimeout(function(){ filterTimer = 0; rebuildFilter(); }, 160);
+}
+
+function startAudio(){
+  ensureCtx();
+  if(actx.state === "suspended") actx.resume();
+  if(dirty) recompute();
+  stopSource();
+  srcNode = makeSource(actx, S.src, S.pitch);
+  filtNode = buildFilterNode(actx);
+  srcNode.node.connect(filtNode);
+  filtNode.connect(analyser);
+  playing = true;
+  var b = document.getElementById("play");
+  b.textContent = "■ Stop";
+  b.classList.add("on");
+}
+function stopSource(){
+  if(srcNode){ srcNode.stop(); try{ srcNode.node.disconnect(); }catch(e){} srcNode = null; }
+  if(filtNode){ try{ filtNode.disconnect(); }catch(e){} filtNode = null; }
+}
+function stopAudio(){
+  stopSource();
+  playing = false; measData = null;
+  var b = document.getElementById("play");
+  b.textContent = "▶ Audition";
+  b.classList.remove("on");
+}
+function readMeas(){
+  analyser.getFloatFrequencyData(measBuf);
+  // analyser bins are linear in frequency up to Nyquist -> resample to NRESP
+  if(!measData) measData = new Float32Array(256);
+  var n = measData.length, i;
+  var peak = -200;
+  for(i=0;i<n;i++){
+    var src = Math.min(measBuf.length-1, Math.round(i/(n-1)*(measBuf.length-1)));
+    var v = measBuf[src];
+    if(!isFinite(v)) v = -200;
+    measData[i] = v;
+    if(v > peak) peak = v;
+  }
+  var off = -6 - peak;
+  for(i=0;i<n;i++) measData[i] = measData[i] + off;
+}
+
+/* ============================ WAV export ============================ */
+function encodeWav(ch0, rate){
+  var n = ch0.length, bytes = 44 + n*2;
+  var buf = new ArrayBuffer(bytes), v = new DataView(buf), i, o = 0;
+  function s(str){ for(var k=0;k<str.length;k++) v.setUint8(o++, str.charCodeAt(k)); }
+  s("RIFF"); v.setUint32(o, bytes-8, true); o+=4; s("WAVE");
+  s("fmt "); v.setUint32(o,16,true); o+=4;
+  v.setUint16(o,1,true); o+=2; v.setUint16(o,1,true); o+=2;
+  v.setUint32(o,rate,true); o+=4; v.setUint32(o,rate*2,true); o+=4;
+  v.setUint16(o,2,true); o+=2; v.setUint16(o,16,true); o+=2;
+  s("data"); v.setUint32(o, n*2, true); o+=4;
+  for(i=0;i<n;i++){
+    var x = ch0[i]; x = x < -1 ? -1 : x > 1 ? 1 : x;
+    v.setInt16(o, x < 0 ? x*0x8000 : x*0x7FFF, true); o += 2;
+  }
+  return new Blob([buf], { type:"audio/wav" });
+}
+
+function renderWav(){
+  if(dirty) recompute();
+  var dur = 6;
+  var OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if(!OC){ toast("Offline rendering unsupported here"); return Promise.resolve(null); }
+  var oc;
+  try { oc = new OC(1, Math.floor(FS*dur), FS); }
+  catch(err){ toast("Could not open an offline context"); return Promise.resolve(null); }
+  var src = makeSource(oc, S.src, S.pitch);
+  var filt = buildFilterNode(oc);
+  var g = oc.createGain();
+  g.gain.setValueAtTime(0, 0);
+  g.gain.linearRampToValueAtTime(0.85, 0.05);
+  g.gain.setValueAtTime(0.85, dur-0.15);
+  g.gain.linearRampToValueAtTime(0, dur);
+  src.node.connect(filt); filt.connect(g); g.connect(oc.destination);
+  return oc.startRendering().then(function(rb){
+    var d = rb.getChannelData(0), i, peak = 0;
+    for(i=0;i<d.length;i++) peak = Math.max(peak, Math.abs(d[i]));
+    var norm = peak > 1e-5 ? 0.92/peak : 1;
+    var out = new Float32Array(d.length);
+    for(i=0;i<d.length;i++) out[i] = d[i]*norm;
+    return encodeWav(out, FS);
+  });
+}
+
+function download(blob, name){
+  var u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(u); a.remove(); }, 1200);
+}
+
+/* ============================ PNG export ============================ */
+function exportPng(){
+  var W = 1280, H = 720, c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  var x = c.getContext("2d");
+  x.fillStyle = "#05070c"; x.fillRect(0,0,W,H);
+  var pad = 28, planeS = H - pad*2 - 54;
+  // plane
+  x.drawImage(CP.el, pad, pad+54, planeS, planeS);
+  // plots
+  var rx = pad*2 + planeS, rw = W - rx - pad, rh = (planeS - 24)/3;
+  x.drawImage(CM.el, rx, pad+54, rw, rh);
+  x.drawImage(CF.el, rx, pad+54+rh+12, rw, rh);
+  x.drawImage(CI.el, rx, pad+54+2*(rh+12), rw, rh);
+  // header
+  x.fillStyle = "#e9edf7";
+  x.font = "750 30px system-ui,-apple-system,sans-serif";
+  x.fillText("Zplane — Digital Filter Bench", pad, pad+30);
+  x.fillStyle = "#8a93a8";
+  x.font = "600 15px ui-monospace,Menlo,monospace";
+  var zz = degOf(S.zeros), pp = degOf(S.poles);
+  x.fillText("order " + coef.order + "  ·  " + zz + " zeros  ·  " + pp + " poles  ·  " + (coef.stable?"stable":"UNSTABLE") + "  ·  Fs " + FS + " Hz", pad, pad+50);
+  // frames
+  x.strokeStyle = "#1a2130"; x.lineWidth = 2;
+  x.strokeRect(pad, pad+54, planeS, planeS);
+  x.strokeRect(rx, pad+54, rw, rh);
+  x.strokeRect(rx, pad+54+rh+12, rw, rh);
+  x.strokeRect(rx, pad+54+2*(rh+12), rw, rh);
+  c.toBlob(function(b){
+    if(!b){ toast("PNG export failed"); return; }
+    download(b, "zplane-" + stamp() + ".png");
+    toast("PNG saved · " + Math.round(b.size/1024) + " KB");
+  }, "image/png");
+}
+function stamp(){
+  var d = new Date(), p = function(n){ return (n<10?"0":"")+n; };
+  return d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+
+/* ============================ serialise ============================ */
+function pack(){
+  return {
+    v: 1,
+    z: S.zeros.map(function(r){ return [round4(r.re), round4(r.im)]; }),
+    p: S.poles.map(function(r){ return [round4(r.re), round4(r.im)]; }),
+    s: S.src, f: S.pitch
+  };
+}
+function round4(n){ return Math.round(n*10000)/10000; }
+function unpack(o){
+  if(!o || !o.z || !o.p) return false;
+  S.zeros = o.z.slice(0, MAXR).map(function(t){ return clampRoot(P(+t[0]||0, +t[1]||0), false); });
+  S.poles = o.p.slice(0, MAXR).map(function(t){ return clampRoot(P(+t[0]||0, +t[1]||0), true); });
+  if(o.s) S.src = o.s;
+  if(o.f) S.pitch = Math.max(40, Math.min(900, +o.f || 110));
+  markAll();
+  return true;
+}
+function b64u(str){
+  return btoa(str).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function unb64u(str){
+  var s = str.replace(/-/g,"+").replace(/_/g,"/");
+  while(s.length % 4) s += "=";
+  return atob(s);
+}
+function shareLink(){
+  var h = b64u(JSON.stringify(pack()));
+  var url = location.origin + location.pathname + "#d=" + h;
+  var done = function(ok){
+    openSheet(
+      '<h2>Share this design</h2>' +
+      '<p class="sub">' + (ok ? "Copied to the clipboard. " : "") + 'The whole pole/zero layout rides in the URL — no server involved.</p>' +
+      '<textarea readonly style="height:92px">' + esc(url) + '</textarea>' +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" data-close>Close</button></div>'
+    );
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(function(){ done(true); }, function(){ done(false); });
+  } else done(false);
+  try { history.replaceState(null, "", "#d=" + h); } catch(e){}
+}
+
+function coefText(){
+  var ba = safeCoef(), b = ba[0], a = ba[1], i;
+  var f = function(arr){ return arr.map(function(v){ return (Math.round(v*1e8)/1e8).toString(); }).join(", "); };
+  var lines = [];
+  lines.push("// Zplane — digital filter design");
+  lines.push("// order " + coef.order + ", Fs = " + FS + " Hz, " + (coef.stable ? "stable" : "UNSTABLE — poles outside the unit circle"));
+  lines.push("const b = [" + f(b) + "]; // feedforward");
+  lines.push("const a = [" + f(a) + "]; // feedback");
+  lines.push("");
+  lines.push("// Web Audio");
+  lines.push("const filter = ctx.createIIRFilter(b, a);");
+  lines.push("");
+  lines.push("// Or run it by hand (direct form I):");
+  lines.push("function process(x, zx, zy) {");
+  lines.push("  let y = 0;");
+  lines.push("  for (let j = 0; j < b.length; j++) y += b[j] * (j === 0 ? x : zx[j - 1]);");
+  lines.push("  for (let j = 1; j < a.length; j++) y -= a[j] * zy[j - 1];");
+  lines.push("  y /= a[0];");
+  lines.push("  zx.unshift(x); zx.pop(); zy.unshift(y); zy.pop();");
+  lines.push("  return y;");
+  lines.push("}");
+  lines.push("");
+  lines.push("// roots");
+  for(i=0;i<S.zeros.length;i++) lines.push("// zero " + (i+1) + ": r=" + Math.hypot(S.zeros[i].re,S.zeros[i].im).toFixed(4) + "  f=" + Math.round(Math.atan2(Math.abs(S.zeros[i].im), S.zeros[i].re)*FS/TAU) + " Hz" + (S.zeros[i].im ? " (conjugate pair)" : ""));
+  for(i=0;i<S.poles.length;i++) lines.push("// pole " + (i+1) + ": r=" + Math.hypot(S.poles[i].re,S.poles[i].im).toFixed(4) + "  f=" + Math.round(Math.atan2(Math.abs(S.poles[i].im), S.poles[i].re)*FS/TAU) + " Hz" + (S.poles[i].im ? " (conjugate pair)" : ""));
+  return lines.join("\n");
+}
+
+/* ============================ saved designs ============================ */
+function lib(){
+  try { return JSON.parse(localStorage.getItem(LS_LIB) || "[]"); } catch(e){ return []; }
+}
+function setLib(v){
+  try { localStorage.setItem(LS_LIB, JSON.stringify(v.slice(0,16))); } catch(e){}
+}
+function saveCurrent(){
+  try { localStorage.setItem(LS_CUR, JSON.stringify(pack())); } catch(e){}
+}
+function openSaves(){
+  var L = lib(), html = '<h2>Designs</h2><p class="sub">Stored in this browser. Up to 16.</p>';
+  if(L.length){
+    html += '<div class="saveList">';
+    for(var i=0;i<L.length;i++){
+      html += '<div class="saveItem"><span class="nm">' + esc(L[i].name) + '</span>' +
+              '<span class="mt">' + (L[i].data.p.length) + 'p/' + (L[i].data.z.length) + 'z</span>' +
+              '<button class="mini" data-load="' + i + '">Load</button>' +
+              '<button class="mini red" data-del="' + i + '">Delete</button></div>';
+    }
+    html += '</div>';
+  } else html += '<p class="sub" style="color:#6c7689">Nothing saved yet.</p>';
+  html += '<div class="row"><input class="txt" id="svName" placeholder="Name this design" maxlength="42">' +
+          '<button class="btn primary" id="svGo">Save</button></div>' +
+          '<div class="row" style="margin-top:12px"><button class="btn ghost" data-close>Close</button></div>';
+  openSheet(html);
+  var inp = document.getElementById("svName");
+  if(inp) inp.value = "Design " + (L.length + 1);
+  var go = document.getElementById("svGo");
+  if(go) go.onclick = function(){
+    var nm = (inp.value || "Untitled").trim().slice(0,42);
+    var L2 = lib();
+    L2.unshift({ name:nm, data:pack(), t:Date.now() });
+    setLib(L2);
+    closeSheet(); toast("Saved “" + nm + "”");
+  };
+  var sheet = document.getElementById("sheet");
+  sheet.querySelectorAll("[data-load]").forEach(function(btn){
+    btn.onclick = function(){
+      var L3 = lib(), it = L3[+btn.getAttribute("data-load")];
+      if(it && unpack(it.data)){ closeSheet(); syncControls(); toast("Loaded “" + it.name + "”"); rebuildFilter(); }
+    };
+  });
+  sheet.querySelectorAll("[data-del]").forEach(function(btn){
+    btn.onclick = function(){
+      var L3 = lib(); L3.splice(+btn.getAttribute("data-del"), 1); setLib(L3); openSaves();
+    };
+  });
+}
+
+/* ============================ ui plumbing ============================ */
+function esc(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c];
+  });
+}
+var veil = document.getElementById("veil"), sheetEl = document.getElementById("sheet");
+function openSheet(html){
+  sheetEl.innerHTML = html;
+  veil.classList.add("on");
+  sheetEl.querySelectorAll("[data-close]").forEach(function(b){ b.onclick = closeSheet; });
+}
+function closeSheet(){ veil.classList.remove("on"); }
+veil.addEventListener("click", function(e){ if(e.target === veil) closeSheet(); });
+document.addEventListener("keydown", function(e){
+  if(e.key === "Escape") closeSheet();
+  if(e.key === " " && !veil.classList.contains("on") && e.target === document.body){
+    e.preventDefault(); togglePlay();
+  }
+});
+
+var toastT = 0;
+function toast(msg){
+  var t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastT);
+  toastT = setTimeout(function(){ t.classList.remove("on"); }, 2200);
+}
+var hintT = 0;
+function setHint(msg){
+  var h = document.getElementById("hint");
+  h.textContent = msg; h.style.opacity = "1";
+  clearTimeout(hintT);
+  hintT = setTimeout(function(){ h.style.opacity = ".0"; }, 3600);
+}
+
+function syncPresetChips(){
+  document.querySelectorAll("#presets .chip").forEach(function(c){
+    c.setAttribute("aria-pressed", c.getAttribute("data-id") === S.preset ? "true" : "false");
+  });
+}
+function buildPresets(){
+  var host = document.getElementById("presets"), i;
+  var html = "";
+  for(i=0;i<PRESETS.length;i++)
+    html += '<button class="chip" data-id="' + PRESETS[i].id + '" aria-pressed="false">' + PRESETS[i].name + '</button>';
+  html += '<button class="chip" data-id="__clear" aria-pressed="false">Clear</button>';
+  host.innerHTML = html;
+  host.querySelectorAll(".chip").forEach(function(c){
+    c.onclick = function(){
+      var id = c.getAttribute("data-id");
+      if(id === "__clear"){ S.zeros = []; S.poles = []; S.preset = "__clear"; markAll(); syncPresetChips(); toast("Cleared — add roots with +Zero / +Pole"); rebuildFilter(); return; }
+      loadPreset(id);
+      rebuildFilter();
+      toast(c.textContent + " loaded");
+    };
+  });
+}
+
+function syncControls(){
+  document.getElementById("src").value = S.src;
+  document.getElementById("pitch").value = S.pitch;
+  document.getElementById("pitchV").textContent = S.pitch + "Hz";
+  document.getElementById("vol").value = S.vol;
+  document.getElementById("volV").textContent = volLabel(S.vol);
+  document.getElementById("optSurface").checked = S.surface;
+  document.getElementById("optSnapC").checked = S.snapC;
+  document.getElementById("optGrid").checked = S.grid;
+  document.getElementById("optLog").checked = S.logF;
+  document.getElementById("optMeas").checked = S.meas;
+  document.getElementById("magTag").textContent = "dB · " + (S.logF ? "log f" : "linear f");
+  var pitchRow = document.getElementById("pitch").parentNode;
+  pitchRow.style.opacity = (S.src === "saw" || S.src === "pulse") ? "1" : ".4";
+}
+function volLabel(v){
+  var g = volToGain(v);
+  return g <= 0 ? "mute" : (20*Math.log(g/0.9)/Math.LN10).toFixed(0) + "dB";
+}
+
+function togglePlay(){
+  if(playing) stopAudio(); else startAudio();
+}
+
+function wire(){
+  document.querySelectorAll(".tbtn").forEach(function(b){
+    b.onclick = function(){
+      S.tool = b.getAttribute("data-tool");
+      document.querySelectorAll(".tbtn").forEach(function(o){
+        o.setAttribute("aria-pressed", o === b ? "true" : "false");
+      });
+      CP.el.style.cursor = S.tool === "move" ? "default" : "crosshair";
+      setHint(
+        S.tool === "zero" ? "Tap the plane to drop a zero — on the circle it kills that frequency" :
+        S.tool === "pole" ? "Tap to drop a pole — the closer to the circle, the sharper the peak" :
+        S.tool === "erase" ? "Tap a root to remove it" :
+        "Drag any root. Conjugate partners mirror automatically."
+      );
+    };
+  });
+
+  document.getElementById("play").onclick = togglePlay;
+
+  document.getElementById("src").onchange = function(e){
+    S.src = e.target.value; syncControls();
+    if(playing){ startAudio(); }
+  };
+  document.getElementById("pitch").oninput = function(e){
+    S.pitch = +e.target.value;
+    document.getElementById("pitchV").textContent = S.pitch + "Hz";
+    if(playing && (S.src === "saw" || S.src === "pulse")) startAudio();
+    saveCurrent();
+  };
+  document.getElementById("vol").oninput = function(e){
+    S.vol = +e.target.value;
+    document.getElementById("volV").textContent = volLabel(S.vol);
+    if(outGain) outGain.gain.value = volToGain(S.vol);
+  };
+
+  var binds = [["optSurface","surface"],["optSnapC","snapC"],["optGrid","grid"],["optLog","logF"],["optMeas","meas"]];
+  binds.forEach(function(b){
+    document.getElementById(b[0]).onchange = function(e){
+      S[b[1]] = e.target.checked;
+      if(b[1] === "logF") document.getElementById("magTag").textContent = "dB · " + (S.logF ? "log f" : "linear f");
+    };
+  });
+
+  document.getElementById("bPng").onclick = exportPng;
+  document.getElementById("bLink").onclick = shareLink;
+  document.getElementById("bSave").onclick = openSaves;
+  document.getElementById("bCode").onclick = function(){
+    openSheet(
+      '<h2>Coefficients</h2>' +
+      '<p class="sub">Normalised so the response peaks at 0 dB. Paste straight into Web Audio.</p>' +
+      '<textarea readonly id="coefTa">' + esc(coefText()) + '</textarea>' +
+      '<div class="row" style="margin-top:12px">' +
+        '<button class="btn primary" id="coefCopy">Copy</button>' +
+        '<button class="btn ghost" id="coefDl">Download .json</button>' +
+        '<button class="btn ghost" data-close>Close</button>' +
+      '</div>'
+    );
+    document.getElementById("coefCopy").onclick = function(){
+      var ta = document.getElementById("coefTa");
+      ta.select();
+      var ok = false;
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(ta.value).then(function(){ toast("Copied"); }, function(){ toast("Select and copy manually"); });
+        return;
+      }
+      try { ok = document.execCommand("copy"); } catch(e){}
+      toast(ok ? "Copied" : "Select and copy manually");
+    };
+    document.getElementById("coefDl").onclick = function(){
+      var ba = safeCoef();
+      var payload = {
+        tool: "Zplane — Digital Filter Bench",
+        sampleRate: FS,
+        order: coef.order,
+        stable: coef.stable,
+        b: ba[0], a: ba[1],
+        zeros: S.zeros.map(function(r){ return { re:round4(r.re), im:round4(r.im), conjugate: r.im !== 0 }; }),
+        poles: S.poles.map(function(r){ return { re:round4(r.re), im:round4(r.im), conjugate: r.im !== 0 }; })
+      };
+      var blob = new Blob([JSON.stringify(payload, null, 2)], { type:"application/json" });
+      download(blob, "zplane-" + stamp() + ".json");
+      toast("Coefficients saved · " + blob.size + " bytes");
+    };
+  };
+
+  document.getElementById("bWav").onclick = function(){
+    var btn = document.getElementById("bWav");
+    btn.disabled = true; btn.textContent = "rendering…";
+    renderWav().then(function(blob){
+      btn.disabled = false; btn.textContent = "⤓ WAV";
+      if(!blob) return;
+      if(blob.size < 1000){ toast("Render came back empty — check the filter"); return; }
+      download(blob, "zplane-" + stamp() + ".wav");
+      toast("WAV saved · " + Math.round(blob.size/1024) + " KB · 6 s");
+    }, function(){
+      btn.disabled = false; btn.textContent = "⤓ WAV";
+      toast("Render failed");
+    });
+  };
+}
+
+/* ============================ boot ============================ */
+function boot(){
+  buildPresets();
+  wire();
+
+  var loaded = false;
+  if(location.hash && location.hash.indexOf("#d=") === 0){
+    try { loaded = unpack(JSON.parse(unb64u(location.hash.slice(3)))); } catch(e){ loaded = false; }
+    if(loaded){ S.preset = ""; toast("Design loaded from link"); }
+  }
+  if(!loaded){
+    var cur = null;
+    try { cur = JSON.parse(localStorage.getItem(LS_CUR) || "null"); } catch(e){}
+    if(cur && unpack(cur)){ loaded = true; S.preset = ""; }
+  }
+  if(!loaded) loadPreset("reso");
+
+  syncControls();
+  syncPresetChips();
+  fitAll();
+  recompute();
+  frame();
+}
+
+if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+else boot();
+
+})();
+</script>
+</body>
+</html>
