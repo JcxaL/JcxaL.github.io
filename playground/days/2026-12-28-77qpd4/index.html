@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Escapement — Gear Train Workshop</title>
+<meta name="description" content="Design real involute gear trains: drag gears into mesh, watch teeth phase correctly, solve for a target ratio, export SVG.">
+<style>
+  :root{
+    --bg:#06080d;
+    --ink:#e9eefb;
+    --dim:#8794b0;
+    --faint:#596481;
+    --line:rgba(150,170,215,.16);
+    --line2:rgba(150,170,215,.08);
+    --panel:rgba(12,17,27,.92);
+    --brass:#f0b35b;
+    --steel:#9fd0ff;
+    --jade:#34d399;
+    --rose:#fb7185;
+    --vio:#a78bfa;
+    --r:12px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    overflow:hidden;overscroll-behavior:none;-webkit-font-smoothing:antialiased;
+  }
+  button,input,select{font:inherit;color:inherit}
+  #app{position:fixed;inset:0;display:flex;flex-direction:column}
+
+  header{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    padding:9px 13px;padding-top:calc(9px + env(safe-area-inset-top));
+    border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(10,14,23,.98),rgba(10,14,23,.82));
+    z-index:8;
+  }
+  .brand{display:flex;align-items:baseline;gap:9px;min-width:0}
+  .brand h1{margin:0;font-size:16.5px;letter-spacing:-.02em;font-weight:650;white-space:nowrap}
+  .brand span{color:var(--dim);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .spacer{flex:1 1 auto}
+  .hbtns{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+  .btn{
+    appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.04);
+    color:var(--ink);padding:5px 10px;border-radius:9px;cursor:pointer;font-size:12.5px;font-weight:550;
+    transition:background .16s,border-color .16s,transform .1s;white-space:nowrap;
+  }
+  .btn:hover{background:rgba(255,255,255,.09);border-color:rgba(150,170,215,.34)}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:rgba(240,179,91,.16);border-color:rgba(240,179,91,.42);color:#ffe0ad}
+  .btn.on{background:rgba(159,208,255,.16);border-color:rgba(159,208,255,.4);color:#d4ecff}
+  .btn.sm{padding:4px 8px;font-size:11.5px;border-radius:8px}
+  .btn[disabled]{opacity:.35;cursor:not-allowed}
+
+  main{flex:1 1 auto;display:flex;min-height:0;position:relative}
+  #stagewrap{flex:1 1 auto;position:relative;min-width:0;overflow:hidden}
+  canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+  canvas.drag{cursor:grabbing}
+
+  .float{
+    position:absolute;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--r);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    box-shadow:0 10px 34px rgba(0,0,0,.5);
+  }
+  #tools{left:12px;top:12px;padding:7px;display:flex;flex-direction:column;gap:5px;z-index:5}
+  #tools .btn{width:34px;height:30px;padding:0;display:grid;place-items:center;font-size:14px}
+  #tools hr{border:0;border-top:1px solid var(--line2);margin:2px 1px}
+
+  #hud{right:12px;top:12px;padding:8px 11px;z-index:5;font-size:11.5px;color:var(--dim);min-width:124px}
+  #hud b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+  #hud .row{display:flex;justify-content:space-between;gap:12px;padding:1.5px 0}
+
+  #speedbar{
+    left:50%;transform:translateX(-50%);bottom:12px;padding:7px 12px;z-index:5;
+    display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--dim);
+  }
+  #speedbar input[type=range]{width:118px}
+
+  aside{
+    width:286px;flex:0 0 286px;border-left:1px solid var(--line);
+    background:rgba(9,13,21,.96);display:flex;flex-direction:column;min-height:0;z-index:6;
+  }
+  aside .scroll{overflow-y:auto;padding:11px 12px 18px;flex:1 1 auto;overscroll-behavior:contain}
+  .sect{margin:0 0 14px}
+  .sect h2{
+    margin:0 0 8px;font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;
+    color:var(--faint);font-weight:650;
+  }
+  .fld{display:flex;align-items:center;gap:9px;margin:0 0 7px}
+  .fld label{flex:0 0 74px;font-size:11.5px;color:var(--dim)}
+  .fld input[type=range]{flex:1 1 auto;min-width:0}
+  .fld .val{flex:0 0 46px;text-align:right;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .seg{display:flex;gap:4px;flex-wrap:wrap}
+  .seg .btn{flex:1 1 auto;text-align:center}
+  .swatches{display:flex;gap:6px;flex-wrap:wrap}
+  .sw{width:24px;height:24px;border-radius:7px;border:1px solid var(--line);cursor:pointer;padding:0}
+  .sw.on{outline:2px solid var(--brass);outline-offset:1px}
+
+  .stages{font-size:11.5px;display:flex;flex-direction:column;gap:4px}
+  .stage{
+    display:flex;align-items:center;gap:7px;padding:5px 7px;border-radius:8px;
+    background:rgba(255,255,255,.035);border:1px solid var(--line2);
+  }
+  .stage .tag{
+    font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;padding:1.5px 5px;border-radius:5px;
+    background:rgba(159,208,255,.14);color:#cde6ff;border:1px solid rgba(159,208,255,.26);font-weight:650;
+  }
+  .stage .tag.shaft{background:rgba(167,139,250,.14);color:#ddd0ff;border-color:rgba(167,139,250,.26)}
+  .stage .num{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--dim)}
+  .warn{
+    font-size:11.5px;padding:6px 8px;border-radius:8px;margin:0 0 5px;
+    background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.3);color:#ffc9d1;
+  }
+  .warn.soft{background:rgba(240,179,91,.1);border-color:rgba(240,179,91,.3);color:#ffdfae}
+  .ok{font-size:11.5px;color:var(--faint)}
+  .big{
+    display:flex;align-items:baseline;gap:7px;padding:9px 11px;border-radius:10px;margin:0 0 9px;
+    background:linear-gradient(135deg,rgba(240,179,91,.13),rgba(167,139,250,.08));
+    border:1px solid rgba(240,179,91,.26);
+  }
+  .big b{font-size:21px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:#ffe3b6}
+  .big span{font-size:11px;color:var(--dim)}
+
+  #sheetbtn{display:none}
+  .modal{
+    position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;
+    background:rgba(3,5,10,.68);backdrop-filter:blur(5px);padding:18px;
+  }
+  .modal.show{display:flex}
+  .card{
+    width:min(430px,100%);max-height:84vh;overflow-y:auto;background:var(--panel);
+    border:1px solid var(--line);border-radius:16px;padding:17px;box-shadow:0 24px 70px rgba(0,0,0,.6);
+  }
+  .card h3{margin:0 0 4px;font-size:15.5px;letter-spacing:-.01em}
+  .card p{margin:0 0 13px;color:var(--dim);font-size:12.5px}
+  .solvelist{display:flex;flex-direction:column;gap:6px;margin:12px 0 0}
+  .solvelist button{
+    display:flex;align-items:center;gap:9px;text-align:left;width:100%;
+    border:1px solid var(--line);background:rgba(255,255,255,.035);color:var(--ink);
+    border-radius:10px;padding:8px 10px;cursor:pointer;font-size:12.5px;
+  }
+  .solvelist button:hover{background:rgba(255,255,255,.08);border-color:rgba(240,179,91,.4)}
+  .solvelist .err{margin-left:auto;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .plist{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .plist button{
+    border:1px solid var(--line);background:rgba(255,255,255,.035);color:var(--ink);
+    border-radius:10px;padding:9px 10px;cursor:pointer;text-align:left;font-size:12.5px;line-height:1.3;
+  }
+  .plist button:hover{background:rgba(255,255,255,.08);border-color:rgba(240,179,91,.4)}
+  .plist small{display:block;color:var(--faint);font-size:10.5px;margin-top:2px}
+  .inrow{display:flex;gap:7px;align-items:center}
+  .inrow input[type=text]{
+    flex:1 1 auto;min-width:0;background:rgba(255,255,255,.05);border:1px solid var(--line);
+    border-radius:9px;padding:7px 10px;font-size:13px;font-variant-numeric:tabular-nums;
+  }
+  #toast{
+    position:fixed;left:50%;bottom:66px;transform:translate(-50%,16px);z-index:60;
+    background:rgba(16,22,34,.96);border:1px solid var(--line);border-radius:11px;
+    padding:9px 15px;font-size:12.5px;opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;
+    box-shadow:0 12px 36px rgba(0,0,0,.5);max-width:84vw;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  input[type=range]{-webkit-appearance:none;appearance:none;height:18px;background:transparent}
+  input[type=range]::-webkit-slider-runnable-track{height:3px;background:rgba(150,170,215,.26);border-radius:3px}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--brass);
+    margin-top:-5.5px;border:0;box-shadow:0 0 0 3px rgba(240,179,91,.18);cursor:pointer;
+  }
+  input[type=range]::-moz-range-track{height:3px;background:rgba(150,170,215,.26);border-radius:3px}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:var(--brass);cursor:pointer}
+
+  @media (max-width:860px){
+    aside{
+      position:absolute;right:0;top:0;bottom:0;width:min(300px,86vw);flex-basis:auto;
+      transform:translateX(100%);transition:transform .26s cubic-bezier(.22,1,.36,1);
+      box-shadow:-14px 0 40px rgba(0,0,0,.5);
+    }
+    aside.open{transform:translateX(0)}
+    #sheetbtn{display:inline-flex}
+    #hud{display:none}
+    #speedbar{bottom:calc(10px + env(safe-area-inset-bottom))}
+    .plist{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <h1>Escapement</h1>
+      <span>Gear Train Workshop · involute profiles, real phasing</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="hbtns">
+      <button class="btn primary" id="run">⏸ Pause</button>
+      <button class="btn" id="presets">Presets</button>
+      <button class="btn" id="solve">Ratio solver</button>
+      <button class="btn" id="exp">Export</button>
+      <button class="btn sm" id="sheetbtn">Panel</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="stagewrap">
+      <canvas id="cv"></canvas>
+
+      <div class="float" id="tools">
+        <button class="btn" id="tAdd" title="Add gear (A)">＋</button>
+        <button class="btn" id="tDup" title="Duplicate selected (D)">⧉</button>
+        <button class="btn" id="tDel" title="Delete selected (Del)">🗑</button>
+        <hr>
+        <button class="btn on" id="tTeeth" title="Draw involute teeth">⚙</button>
+        <button class="btn" id="tPitch" title="Show pitch circles">◎</button>
+        <button class="btn on" id="tLabel" title="Show labels">T</button>
+        <hr>
+        <button class="btn" id="tFit" title="Fit view (F)">⤢</button>
+      </div>
+
+      <div class="float" id="hud">
+        <div class="row"><span>gears</span><b id="hGears">0</b></div>
+        <div class="row"><span>meshes</span><b id="hMesh">0</b></div>
+        <div class="row"><span>module</span><b id="hMod">—</b></div>
+        <div class="row"><span>centre dist</span><b id="hCd">—</b></div>
+      </div>
+
+      <div class="float" id="speedbar">
+        <span>input</span>
+        <input type="range" id="rpm" min="-180" max="180" step="1" value="26">
+        <b id="rpmv" style="color:var(--ink);font-variant-numeric:tabular-nums">26 rpm</b>
+      </div>
+    </div>
+
+    <aside id="aside">
+      <div class="scroll">
+        <div class="sect">
+          <h2>Train</h2>
+          <div class="big">
+            <b id="ratio">—</b><span id="ratioSub">total ratio</span>
+          </div>
+          <div class="fld" style="margin-bottom:10px">
+            <label>Output</label>
+            <div class="val" id="outrpm" style="flex:1 1 auto;text-align:left;color:var(--dim)">—</div>
+          </div>
+          <div id="warns"></div>
+          <div class="stages" id="stages"></div>
+        </div>
+
+        <div class="sect">
+          <h2>Gear <span id="gname" style="color:var(--brass)"></span></h2>
+          <div id="insp">
+            <div class="fld"><label>Teeth</label><input type="range" id="pZ" min="8" max="90" step="1"><div class="val" id="vZ">—</div></div>
+            <div class="fld"><label>Module</label><input type="range" id="pM" min="2" max="14" step="0.5"><div class="val" id="vM">—</div></div>
+            <div class="fld"><label>Spokes</label><input type="range" id="pS" min="0" max="8" step="1"><div class="val" id="vS">—</div></div>
+            <div class="fld"><label>Bore</label><input type="range" id="pB" min="2" max="16" step="0.5"><div class="val" id="vB">—</div></div>
+            <div class="fld"><label>Pressure</label>
+              <div class="seg" style="flex:1 1 auto">
+                <button class="btn sm" data-al="14.5">14.5°</button>
+                <button class="btn sm" data-al="20">20°</button>
+                <button class="btn sm" data-al="25">25°</button>
+              </div>
+            </div>
+            <div class="fld"><label>Finish</label>
+              <div class="swatches" style="flex:1 1 auto" id="swatches"></div>
+            </div>
+            <div class="fld" style="margin-top:9px">
+              <label>Geometry</label>
+              <div class="val" id="geom" style="flex:1 1 auto;text-align:left;color:var(--dim);font-size:11px">—</div>
+            </div>
+            <div class="seg" style="margin-top:9px">
+              <button class="btn sm" id="mkDriver">Make driver</button>
+              <button class="btn sm" id="mkDup">Duplicate</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sect">
+          <h2>Workshop</h2>
+          <div class="seg">
+            <button class="btn sm" id="bSvg">SVG</button>
+            <button class="btn sm" id="bPng">PNG</button>
+            <button class="btn sm" id="bJson">JSON</button>
+            <button class="btn sm" id="bLink">Share link</button>
+          </div>
+          <div class="seg" style="margin-top:6px">
+            <button class="btn sm" id="bClear">Clear bench</button>
+          </div>
+          <p style="color:var(--faint);font-size:11px;margin:10px 0 0;line-height:1.5">
+            Drag a gear near another and it snaps to the exact centre distance
+            <em>r₁+r₂</em> and meshes. Drop one on top of another to put them on a
+            shared shaft. Teeth are true involutes — tip arcs, root fillets and all.
+          </p>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div class="modal" id="mPreset"><div class="card">
+  <h3>Preset trains</h3>
+  <p>Each one lands on the bench meshed and phased.</p>
+  <div class="plist" id="plist"></div>
+  <div class="seg" style="margin-top:14px"><button class="btn" data-close>Close</button></div>
+</div></div>
+
+<div class="modal" id="mSolve"><div class="card">
+  <h3>Ratio solver</h3>
+  <p>Give a target reduction and the solver searches tooth counts for a single pair and for a two-stage compound.</p>
+  <div class="inrow">
+    <input type="text" id="target" value="60" inputmode="decimal" aria-label="Target ratio">
+    <button class="btn primary" id="doSolve">Search</button>
+  </div>
+  <div class="solvelist" id="slist"></div>
+  <div class="seg" style="margin-top:14px"><button class="btn" data-close>Close</button></div>
+</div></div>
+
+<div class="modal" id="mExp"><div class="card">
+  <h3>Export</h3>
+  <p>Everything is generated from the same involute geometry you see on the bench.</p>
+  <div class="plist">
+    <button id="eSvg">Vector SVG<small>True tooth profiles, cut-ready</small></button>
+    <button id="ePng">Bench PNG<small>2× snapshot of the scene</small></button>
+    <button id="eJson">Design JSON<small>Reload it later</small></button>
+    <button id="eLink">Share link<small>Whole train in the URL</small></button>
+  </div>
+  <div class="seg" style="margin-top:14px"><button class="btn" data-close>Close</button></div>
+</div></div>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+'use strict';
+var $=function(i){return document.getElementById(i)};
+var TAU=Math.PI*2, D2R=Math.PI/180;
+
+/* ---------------- state ---------------- */
+var FINISH=[
+  {k:'brass', body:'#e8a94f', hi:'#ffd79a', lo:'#8a5f1e'},
+  {k:'steel', body:'#a6b6d2', hi:'#e2ecff', lo:'#56617a'},
+  {k:'copper',body:'#dd8a58', hi:'#ffc39b', lo:'#7d4423'},
+  {k:'jade',  body:'#4fc79c', hi:'#a8f0d6', lo:'#246d55'},
+  {k:'ink',   body:'#8098e8', hi:'#c3cfff', lo:'#3e4a86'}
+];
+var finishOf=function(k){for(var i=0;i<FINISH.length;i++)if(FINISH[i].k===k)return FINISH[i];return FINISH[0]};
+
+var S={
+  gears:[], sel:null, driver:null, rpm:26, running:true,
+  view:{x:0,y:0,s:1}, show:{teeth:true,pitch:false,label:true},
+  nextId:1
+};
+var theta0=0, lastT=0, rafId=0;
+var pathCache={};
+
+function uid(){return S.nextId++}
+function gById(id){for(var i=0;i<S.gears.length;i++)if(S.gears[i].id===id)return S.gears[i];return null}
+function idxById(id){for(var i=0;i<S.gears.length;i++)if(S.gears[i].id===id)return i;return -1}
+function pitchR(g){return g.m*g.z/2}
+function outerR(g){return pitchR(g)+g.m}
+
+function mkGear(o){
+  o=o||{};
+  return {
+    id:(o.id!=null?o.id:uid()),
+    x:(o.x||0), y:(o.y||0),
+    z:Math.max(8,Math.min(90,Math.round(o.z||24))),
+    m:(o.m||6), al:(o.al||20),
+    spokes:(o.spokes==null?5:o.spokes),
+    bore:(o.bore==null?7:o.bore),
+    fin:(o.fin||'brass')
+  };
+}
+
+/* ---------------- involute geometry ---------------- */
+function arcPts(out,r,a0,a1,n){
+  for(var i=0;i<=n;i++){var a=a0+(a1-a0)*i/n;out.push([r*Math.cos(a),r*Math.sin(a)]);}
+}
+function buildGear(g){
+  var z=g.z, m=g.m, a=g.al*D2R;
+  var r=m*z/2, rb=r*Math.cos(a), ra=r+m, rf=Math.max(r*0.12, r-1.25*m);
+  var invA=Math.tan(a)-a;
+  var psiBase=Math.PI/(2*z)+invA;
+  function psi(rho){
+    if(rho<=rb) return psiBase;
+    var c=rb/rho; if(c>1)c=1;
+    var ph=Math.acos(c);
+    return psiBase-(Math.tan(ph)-ph);
+  }
+  /* pointed-tooth guard: pull the tip in until a little land remains */
+  var rTip=ra, minPsi=0.004;
+  if(psi(ra)<minPsi){
+    var lo=rb*1.0005, hi=ra;
+    for(var k=0;k<36;k++){var mid=(lo+hi)/2; if(psi(mid)>minPsi) lo=mid; else hi=mid;}
+    rTip=lo;
+  }
+  var pitch=TAU/z;
+  var N=z>46?9:14;
+  var pts=[];
+  var pf=psi(rf);
+  for(var t=0;t<z;t++){
+    var base=t*pitch;
+    for(var i=0;i<=N;i++){var rho=rf+(rTip-rf)*i/N; pts.push([rho*Math.cos(base-psi(rho)),rho*Math.sin(base-psi(rho))]);}
+    var pt=psi(rTip);
+    arcPts(pts,rTip,base-pt,base+pt,3);
+    for(var j=N;j>=0;j--){var rh2=rf+(rTip-rf)*j/N; pts.push([rh2*Math.cos(base+psi(rh2)),rh2*Math.sin(base+psi(rh2))]);}
+    var a0=base+pf, a1=base+pitch-pf;
+    if(a1>a0) arcPts(pts,rf,a0,a1,4);
+  }
+  /* holes: bore, then spoke windows */
+  var holes=[];
+  var bore=Math.min(g.bore, Math.max(2, r*0.42));
+  var hub=Math.max(bore+3.2, r*0.26);
+  var rim=rf-Math.max(1.4*m, r*0.07);
+  var h0=[]; arcPts(h0,bore,0,TAU,34); holes.push(h0);
+  var spokeOK = g.spokes>=2 && (rim-hub)>5.5 && r>14;
+  if(spokeOK){
+    var n=g.spokes, w=(TAU/n)*0.56;
+    for(var s=0;s<n;s++){
+      var c0=s*TAU/n, sp=[];
+      arcPts(sp,hub,c0-w/2,c0+w/2,8);
+      arcPts(sp,rim,c0+w/2,c0-w/2,8);
+      holes.push(sp);
+    }
+  }
+  var d=sub(pts);
+  for(var q=0;q<holes.length;q++) d+=sub(holes[q]);
+  return {
+    d:d, path:new Path2D(d), r:r, rb:rb, ra:ra, rf:rf, rTip:rTip,
+    hub:hub, bore:bore, rim:rim,
+    undercut: z < Math.round(2/(Math.sin(a)*Math.sin(a))),
+    pointed: rTip<ra-1e-6
+  };
+}
+function sub(p){
+  if(!p.length) return '';
+  var s='M'+p[0][0].toFixed(3)+' '+p[0][1].toFixed(3);
+  for(var i=1;i<p.length;i++) s+='L'+p[i][0].toFixed(3)+' '+p[i][1].toFixed(3);
+  return s+'Z';
+}
+function geo(g){
+  var key=g.z+'|'+g.m+'|'+g.al+'|'+g.spokes+'|'+g.bore;
+  var c=pathCache[key];
+  if(!c){ c=buildGear(g); pathCache[key]=c; }
+  return c;
+}
+
+/* ---------------- train analysis ---------------- */
+function analyze(){
+  var G=S.gears, n=G.length;
+  var adj=[], edges=[], i, j;
+  for(i=0;i<n;i++) adj.push([]);
+  for(i=0;i<n;i++) for(j=i+1;j<n;j++){
+    var a=G[i], b=G[j];
+    var d=Math.hypot(b.x-a.x,b.y-a.y);
+    var ra=pitchR(a), rb=pitchR(b);
+    if(d < 0.34*Math.min(ra,rb)){
+      edges.push({i:i,j:j,type:'shaft',d:d});
+      adj[i].push({to:j,type:'shaft'}); adj[j].push({to:i,type:'shaft'});
+      continue;
+    }
+    var want=ra+rb, tol=0.32*Math.max(a.m,b.m);
+    if(Math.abs(d-want)<=tol){
+      var bad = Math.abs(a.m-b.m)>1e-6 || Math.abs(a.al-b.al)>1e-6;
+      edges.push({i:i,j:j,type:'mesh',d:d,bad:bad,want:want});
+      if(!bad){ adj[i].push({to:j,type:'mesh'}); adj[j].push({to:i,type:'mesh'}); }
+    }
+  }
+  var k=new Array(n), c=new Array(n), seen=new Array(n), par=new Array(n), plane=new Array(n);
+  for(i=0;i<n;i++) plane[i]=0;
+  var warns=[], stages=[];
+  var root=S.driver!=null?idxById(S.driver):-1;
+  if(root<0 && n) root=0;
+  if(root>=0){
+    k[root]=1; c[root]=0; seen[root]=true; par[root]=-1; plane[root]=0;
+    var q=[root];
+    while(q.length){
+      var u=q.shift(), gu=G[u];
+      for(var e=0;e<adj[u].length;e++){
+        var v=adj[u][e].to, ty=adj[u][e].type, gv=G[v];
+        var nk,nc;
+        if(ty==='shaft'){ nk=k[u]; nc=c[u]; }
+        else{
+          var phi=Math.atan2(gv.y-gu.y, gv.x-gu.x);
+          var rr=gu.z/gv.z;
+          nk=-rr*k[u];
+          nc=-rr*c[u] + (phi+Math.PI + rr*phi + Math.PI/gv.z);
+        }
+        if(!seen[v]){
+          seen[v]=true; k[v]=nk; c[v]=nc; par[v]=u; q.push(v);
+          plane[v]=plane[u]+(ty==='shaft'?1:0);
+          stages.push({from:u,to:v,type:ty,k:nk});
+        } else {
+          if(Math.abs(nk-k[v])>1e-6){
+            warns.push({t:'hard',m:'Gear '+gv.id+' is driven at two different speeds — the loop cannot turn.'});
+          } else {
+            var pitchV=TAU/gv.z, dd=((nc-c[v])%pitchV+pitchV)%pitchV;
+            if(Math.min(dd,pitchV-dd)>pitchV*0.08)
+              warns.push({t:'soft',m:'Gear '+gv.id+' closes a loop out of phase — nudge a centre to let the teeth line up.'});
+          }
+        }
+      }
+    }
+  }
+  for(i=0;i<n;i++){
+    if(!seen[i]) continue;
+    var gg=geo(G[i]);
+    if(gg.undercut) warns.push({t:'soft',m:'Gear '+G[i].id+' ('+G[i].z+'T at '+G[i].al+'°) undercuts — below the '+Math.round(2/(Math.sin(G[i].al*D2R)*Math.sin(G[i].al*D2R)))+'-tooth limit.'});
+  }
+  for(i=0;i<edges.length;i++) if(edges[i].bad)
+    warns.push({t:'hard',m:'Gear '+G[edges[i].i].id+' and '+G[edges[i].j].id+' cannot mesh — different module or pressure angle.'});
+
+  var linked={};
+  for(i=0;i<edges.length;i++) linked[edges[i].i+'-'+edges[i].j]=1;
+  for(i=0;i<n;i++) for(j=i+1;j<n;j++){
+    if(linked[i+'-'+j]) continue;
+    if(seen[i]&&seen[j]&&plane[i]!==plane[j]) continue;
+    var dd2=Math.hypot(G[j].x-G[i].x, G[j].y-G[i].y);
+    if(dd2 < (pitchR(G[i])+G[i].m)+(pitchR(G[j])+G[j].m) - 0.6)
+      warns.push({t:'hard',m:'Gear '+G[i].id+' and '+G[j].id+' collide on the same plane — move one or put it on a shaft.'});
+  }
+
+  var idle=0; for(i=0;i<n;i++) if(!seen[i]) idle++;
+
+  /* terminal gear = furthest from root in the BFS tree */
+  var depth=new Array(n), last=root, best=-1;
+  for(i=0;i<n;i++) depth[i]=seen[i]?0:-1;
+  for(i=0;i<stages.length;i++) depth[stages[i].to]=depth[stages[i].from]+1;
+  for(i=0;i<n;i++) if(seen[i] && depth[i]>best){best=depth[i];last=i;}
+  return {edges:edges,k:k,c:c,seen:seen,plane:plane,stages:stages,warns:warns,idle:idle,root:root,last:last,n:n};
+}
+
+function angleOf(A,i){
+  if(!A.seen[i]) return 0;
+  return A.k[i]*theta0 + A.c[i];
+}
+
+/* ---------------- canvas ---------------- */
+var cv=$('cv'), ctx=cv.getContext('2d'), DPR=1, W=0, H=0;
+function resize(){
+  DPR=Math.min(2, window.devicePixelRatio||1);
+  var r=cv.getBoundingClientRect();
+  W=Math.max(1,Math.round(r.width)); H=Math.max(1,Math.round(r.height));
+  cv.width=Math.round(W*DPR); cv.height=Math.round(H*DPR);
+}
+function w2s(x,y){return [x*S.view.s+S.view.x, y*S.view.s+S.view.y]}
+function s2w(x,y){return [(x-S.view.x)/S.view.s, (y-S.view.y)/S.view.s]}
+
+function fitView(){
+  if(!S.gears.length){S.view={x:W/2,y:H/2,s:1};return}
+  var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(var i=0;i<S.gears.length;i++){
+    var g=S.gears[i], R=outerR(g)+4;
+    x0=Math.min(x0,g.x-R); x1=Math.max(x1,g.x+R);
+    y0=Math.min(y0,g.y-R); y1=Math.max(y1,g.y+R);
+  }
+  var pad=46;
+  var s=Math.min((W-pad*2)/Math.max(1,x1-x0), (H-pad*2)/Math.max(1,y1-y0));
+  s=Math.max(0.12,Math.min(4,s));
+  S.view.s=s;
+  S.view.x=W/2-(x0+x1)/2*s;
+  S.view.y=H/2-(y0+y1)/2*s;
+}
+
+var A=null;
+function draw(){
+  var s=S.view.s;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,W,H);
+  /* backdrop */
+  var bg=ctx.createRadialGradient(W*0.5,H*0.34,0,W*0.5,H*0.4,Math.max(W,H)*0.8);
+  bg.addColorStop(0,'#0c1220'); bg.addColorStop(1,'#05070c');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+  /* grid */
+  var step=20*s;
+  while(step<22) step*=2;
+  while(step>86) step/=2;
+  ctx.strokeStyle='rgba(150,170,215,.055)'; ctx.lineWidth=1;
+  ctx.beginPath();
+  var ox=S.view.x%step, oy=S.view.y%step;
+  for(var gx=ox;gx<W;gx+=step){ctx.moveTo(gx+.5,0);ctx.lineTo(gx+.5,H);}
+  for(var gy=oy;gy<H;gy+=step){ctx.moveTo(0,gy+.5);ctx.lineTo(W,gy+.5);}
+  ctx.stroke();
+
+  A=analyze();
+  var G=S.gears, i;
+
+  /* mesh links */
+  ctx.lineWidth=1;
+  for(i=0;i<A.edges.length;i++){
+    var e=A.edges[i], a=G[e.i], b=G[e.j];
+    var pa=w2s(a.x,a.y), pb=w2s(b.x,b.y);
+    ctx.strokeStyle = e.bad?'rgba(251,113,133,.55)': (e.type==='shaft'?'rgba(167,139,250,.4)':'rgba(159,208,255,.26)');
+    ctx.setLineDash(e.type==='shaft'?[2,3]:[5,4]);
+    ctx.beginPath(); ctx.moveTo(pa[0],pa[1]); ctx.lineTo(pb[0],pb[1]); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  /* pitch circles */
+  if(S.show.pitch){
+    ctx.strokeStyle='rgba(159,208,255,.3)'; ctx.lineWidth=1; ctx.setLineDash([4,4]);
+    for(i=0;i<G.length;i++){
+      var p=w2s(G[i].x,G[i].y);
+      ctx.beginPath(); ctx.arc(p[0],p[1],pitchR(G[i])*s,0,TAU); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  var order=[]; for(i=0;i<G.length;i++) order.push(i);
+  order.sort(function(a,b){ return (A.plane[a]||0)-(A.plane[b]||0); });
+  for(i=0;i<order.length;i++) drawGear(G[order[i]],order[i]);
+
+  /* snap hint */
+  if(snapHint){
+    var ph=w2s(snapHint.x,snapHint.y);
+    ctx.strokeStyle=snapHint.type==='shaft'?'rgba(167,139,250,.85)':'rgba(240,179,91,.85)';
+    ctx.lineWidth=1.6; ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.arc(ph[0],ph[1],13,0,TAU); ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+
+function drawGear(g,i){
+  var s=S.view.s, gg=geo(g), f=finishOf(g.fin);
+  var p=w2s(g.x,g.y);
+  var ang=angleOf(A,i);
+  var live=A.seen[i];
+  var isSel=(S.sel===g.id);
+
+  ctx.save();
+  ctx.translate(p[0],p[1]);
+  ctx.rotate(ang);
+  ctx.scale(s,s);
+
+  if(!S.show.teeth){
+    ctx.beginPath(); ctx.arc(0,0,gg.r,0,TAU);
+    ctx.fillStyle=live?'rgba(240,179,91,.16)':'rgba(140,160,200,.1)';
+    ctx.fill();
+    ctx.lineWidth=1.4/s; ctx.strokeStyle=live?f.body:'rgba(140,160,200,.4)'; ctx.stroke();
+  } else {
+    var grd=ctx.createLinearGradient(-gg.r,-gg.r,gg.r,gg.r);
+    if(live){ grd.addColorStop(0,f.hi); grd.addColorStop(0.46,f.body); grd.addColorStop(1,f.lo); }
+    else { grd.addColorStop(0,'#3a4360'); grd.addColorStop(1,'#232a3d'); }
+    var pl=(A.plane[i]||0);
+    ctx.shadowColor='rgba(0,0,0,'+(0.5+Math.min(.3,pl*0.14)).toFixed(2)+')';
+    ctx.shadowBlur=(13+pl*8)/Math.max(.35,s); ctx.shadowOffsetY=(4+pl*3)/Math.max(.35,s);
+    ctx.fillStyle=grd;
+    ctx.fill(gg.path,'evenodd');
+    ctx.shadowColor='transparent'; ctx.shadowBlur=0; ctx.shadowOffsetY=0;
+    ctx.lineWidth=Math.max(.4,1.1/s);
+    ctx.strokeStyle=live?'rgba(10,14,22,.5)':'rgba(10,14,22,.35)';
+    ctx.stroke(gg.path);
+  }
+
+  /* hub ring + keyway mark so rotation reads clearly */
+  ctx.beginPath(); ctx.arc(0,0,gg.hub,0,TAU);
+  ctx.lineWidth=Math.max(.4,0.9/s);
+  ctx.strokeStyle='rgba(10,14,22,.32)'; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(gg.bore*0.2,-gg.bore*0.78);
+  ctx.lineTo(gg.bore*0.2,gg.bore*0.78);
+  ctx.lineWidth=Math.max(.6,1.6/s);
+  ctx.strokeStyle='rgba(8,11,18,.75)'; ctx.stroke();
+  ctx.restore();
+
+  /* selection ring + hub dot in screen space */
+  if(isSel){
+    ctx.strokeStyle='rgba(240,179,91,.95)'; ctx.lineWidth=1.6;
+    ctx.setLineDash([6,5]);
+    ctx.beginPath(); ctx.arc(p[0],p[1],gg.ra*s+5,0,TAU); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.beginPath(); ctx.arc(p[0],p[1],2.6,0,TAU);
+  ctx.fillStyle=live?'rgba(255,230,190,.95)':'rgba(150,165,200,.6)'; ctx.fill();
+
+  if(S.driver===g.id){
+    ctx.strokeStyle='rgba(52,211,153,.9)'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(p[0],p[1],Math.max(9,gg.hub*s),0,TAU); ctx.stroke();
+  }
+
+  if(S.show.label){
+    var lbl=g.z+'T';
+    ctx.font='600 11px system-ui,sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    var tw=ctx.measureText(lbl).width;
+    var ly=p[1]+Math.max(13,gg.ra*s+13);
+    ctx.fillStyle='rgba(8,11,18,.78)';
+    roundRect(p[0]-tw/2-5,ly-8,tw+10,16,7); ctx.fill();
+    ctx.fillStyle=live?'#e9eefb':'#7b86a3';
+    ctx.fillText(lbl,p[0],ly);
+  }
+}
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+}
+
+/* ---------------- loop ---------------- */
+function tick(ts){
+  rafId=requestAnimationFrame(tick);
+  if(!lastT) lastT=ts;
+  var dt=Math.min(0.05,(ts-lastT)/1000); lastT=ts;
+  if(S.running) theta0 += (S.rpm/60)*TAU*dt;
+  draw();
+}
+
+/* ---------------- interaction ---------------- */
+var drag=null, snapHint=null, pointers={};
+function pickGear(mx,my){
+  for(var i=S.gears.length-1;i>=0;i--){
+    var g=S.gears[i], p=w2s(g.x,g.y);
+    if(Math.hypot(mx-p[0],my-p[1]) <= outerR(g)*S.view.s+3) return g;
+  }
+  return null;
+}
+function applySnap(g,wx,wy){
+  var best=null, bd=1e9;
+  for(var i=0;i<S.gears.length;i++){
+    var o=S.gears[i]; if(o.id===g.id) continue;
+    var dx=wx-o.x, dy=wy-o.y, d=Math.hypot(dx,dy);
+    if(d<1e-6) continue;
+    var ux=dx/d, uy=dy/d;
+    /* shaft snap */
+    if(d < 0.3*Math.min(pitchR(g),pitchR(o))){
+      var e0=d;
+      if(e0<bd){bd=e0;best={x:o.x,y:o.y,type:'shaft'};}
+      continue;
+    }
+    if(Math.abs(g.m-o.m)>1e-6 || Math.abs(g.al-o.al)>1e-6) continue;
+    var want=pitchR(g)+pitchR(o);
+    var err=Math.abs(d-want);
+    if(err < 1.5*g.m && err<bd){
+      bd=err; best={x:o.x+ux*want, y:o.y+uy*want, type:'mesh'};
+    }
+  }
+  if(best){ snapHint={x:best.x,y:best.y,type:best.type}; return best; }
+  snapHint=null; return {x:wx,y:wy,type:null};
+}
+cv.addEventListener('pointerdown',function(ev){
+  cv.setPointerCapture(ev.pointerId);
+  pointers[ev.pointerId]={x:ev.clientX,y:ev.clientY};
+  if(Object.keys(pointers).length>1){ drag=null; return; }
+  var r=cv.getBoundingClientRect(), mx=ev.clientX-r.left, my=ev.clientY-r.top;
+  var g=pickGear(mx,my);
+  if(g){
+    var wp=s2w(mx,my);
+    S.sel=g.id;
+    drag={id:g.id, dx:g.x-wp[0], dy:g.y-wp[1], moved:false};
+    /* bring to front for later picks */
+    var k=idxById(g.id); S.gears.push(S.gears.splice(k,1)[0]);
+    syncInspector();
+  } else {
+    drag={pan:true, sx:mx, sy:my, vx:S.view.x, vy:S.view.y};
+  }
+  cv.classList.add('drag');
+});
+cv.addEventListener('pointermove',function(ev){
+  if(pointers[ev.pointerId]) pointers[ev.pointerId]={x:ev.clientX,y:ev.clientY};
+  var ids=Object.keys(pointers);
+  var r=cv.getBoundingClientRect(), mx=ev.clientX-r.left, my=ev.clientY-r.top;
+  if(ids.length>1){
+    if(!pinch){ pinch=startPinch(ids); }
+    else doPinch(ids);
+    return;
+  }
+  if(!drag) return;
+  if(drag.pan){
+    S.view.x=drag.vx+(mx-drag.sx); S.view.y=drag.vy+(my-drag.sy);
+    return;
+  }
+  var g=gById(drag.id); if(!g) return;
+  var wp=s2w(mx,my);
+  var want=applySnap(g, wp[0]+drag.dx, wp[1]+drag.dy);
+  g.x=want.x; g.y=want.y; drag.moved=true;
+});
+function endPointer(ev){
+  delete pointers[ev.pointerId];
+  if(Object.keys(pointers).length<2) pinch=null;
+  if(drag && !drag.pan){ snapHint=null; save(); syncPanel(); }
+  drag=null; cv.classList.remove('drag');
+}
+cv.addEventListener('pointerup',endPointer);
+cv.addEventListener('pointercancel',endPointer);
+cv.addEventListener('wheel',function(ev){
+  ev.preventDefault();
+  var r=cv.getBoundingClientRect(), mx=ev.clientX-r.left, my=ev.clientY-r.top;
+  var f=Math.exp(-ev.deltaY*0.0014);
+  zoomAt(mx,my,f);
+},{passive:false});
+function zoomAt(mx,my,f){
+  var ns=Math.max(0.1,Math.min(6,S.view.s*f));
+  f=ns/S.view.s;
+  S.view.x=mx-(mx-S.view.x)*f;
+  S.view.y=my-(my-S.view.y)*f;
+  S.view.s=ns;
+}
+var pinch=null;
+function startPinch(ids){
+  var a=pointers[ids[0]], b=pointers[ids[1]];
+  return {d:Math.hypot(a.x-b.x,a.y-b.y), cx:(a.x+b.x)/2, cy:(a.y+b.y)/2, vx:S.view.x, vy:S.view.y, s:S.view.s};
+}
+function doPinch(ids){
+  var a=pointers[ids[0]], b=pointers[ids[1]];
+  var d=Math.hypot(a.x-b.x,a.y-b.y), cx=(a.x+b.x)/2, cy=(a.y+b.y)/2;
+  var r=cv.getBoundingClientRect();
+  var ns=Math.max(0.1,Math.min(6,pinch.s*(d/Math.max(1,pinch.d))));
+  S.view.s=ns;
+  S.view.x=(cx-r.left)-((pinch.cx-r.left)-pinch.vx)*(ns/pinch.s);
+  S.view.y=(cy-r.top)-((pinch.cy-r.top)-pinch.vy)*(ns/pinch.s);
+}
+
+window.addEventListener('keydown',function(ev){
+  if(ev.target && /input|textarea/i.test(ev.target.tagName)) return;
+  var k=ev.key.toLowerCase();
+  if(k==='a'){addGear();}
+  else if(k==='d'){dupSel();}
+  else if(k==='delete'||k==='backspace'){delSel();}
+  else if(k==='f'){fitView();}
+  else if(k===' '){ev.preventDefault();toggleRun();}
+  else if(k==='escape'){
+    var ms=document.querySelectorAll('.modal.show');
+    for(var q=0;q<ms.length;q++) ms[q].classList.remove('show');
+  }
+});
+
+/* ---------------- editing ---------------- */
+function addGear(){
+  var c=s2w(W/2,H/2);
+  var z=18+Math.floor(Math.random()*18);
+  var g=mkGear({x:c[0],y:c[1],z:z,m:baseModule(),fin:FINISH[S.gears.length%FINISH.length].k});
+  /* try to drop it meshed with the selected gear */
+  var sg=S.sel!=null?gById(S.sel):null;
+  if(sg){
+    g.m=sg.m; g.al=sg.al;
+    var want=pitchR(sg)+pitchR(g), ang=-0.6+Math.random()*1.2;
+    g.x=sg.x+Math.cos(ang)*want; g.y=sg.y+Math.sin(ang)*want;
+  }
+  S.gears.push(g); S.sel=g.id;
+  if(S.driver==null) S.driver=g.id;
+  save(); syncPanel(); syncInspector();
+  toast('Gear '+g.id+' added — '+g.z+' teeth');
+}
+function baseModule(){return S.gears.length?S.gears[S.gears.length-1].m:6}
+function dupSel(){
+  var g=S.sel!=null?gById(S.sel):null; if(!g) return;
+  var n=mkGear(g); n.id=uid(); n.x=g.x+pitchR(g)*2+g.m*2; n.y=g.y;
+  S.gears.push(n); S.sel=n.id; save(); syncPanel(); syncInspector();
+  toast('Duplicated as gear '+n.id);
+}
+function delSel(){
+  if(S.sel==null) return;
+  var k=idxById(S.sel); if(k<0) return;
+  var was=S.gears[k].id;
+  S.gears.splice(k,1);
+  if(S.driver===was) S.driver=S.gears.length?S.gears[0].id:null;
+  S.sel=S.gears.length?S.gears[Math.max(0,k-1)].id:null;
+  save(); syncPanel(); syncInspector();
+}
+
+/* ---------------- panels ---------------- */
+function fmtRatio(k){
+  if(!isFinite(k)||k===0) return '—';
+  var a=Math.abs(k);
+  if(a>=1) return (a).toFixed(a>=10?1:2).replace(/\.0+$/,'')+' : 1';
+  return '1 : '+(1/a).toFixed((1/a)>=10?1:2).replace(/\.0+$/,'');
+}
+function syncPanel(){
+  var G=S.gears;
+  var An=analyze();
+  $('hGears').textContent=G.length;
+  var mesh=0; for(var i=0;i<An.edges.length;i++) if(An.edges[i].type==='mesh'&&!An.edges[i].bad) mesh++;
+  $('hMesh').textContent=mesh;
+  var mods={}; for(i=0;i<G.length;i++) mods[G[i].m]=1;
+  var mk=Object.keys(mods);
+  $('hMod').textContent= mk.length===1? (mk[0]+' mm') : (mk.length?mk.length+' values':'—');
+  var cd='—';
+  for(i=0;i<An.edges.length;i++) if(An.edges[i].type==='mesh'){cd=An.edges[i].d.toFixed(1)+' mm';break;}
+  $('hCd').textContent=cd;
+
+  var kk=An.last>=0?An.k[An.last]:0;
+  $('ratio').textContent=fmtRatio(kk);
+  $('ratioSub').textContent = kk? (kk<0?'reversing':'same sense') : 'total ratio';
+  $('outrpm').textContent = (An.last>=0 && isFinite(kk))
+    ? (S.rpm*kk).toFixed(2)+' rpm   ·   '+(Math.abs(kk)>0?('torque ×'+(1/Math.abs(kk)).toFixed(2)):'')
+    : '—';
+
+  var wh='';
+  var hard=0, soft=0, seenMsg={};
+  for(i=0;i<An.warns.length;i++){
+    var w=An.warns[i]; if(seenMsg[w.m]) continue; seenMsg[w.m]=1;
+    wh+='<div class="warn'+(w.t==='soft'?' soft':'')+'">'+w.m+'</div>';
+    if(w.t==='soft')soft++;else hard++;
+  }
+  if(An.idle) wh+='<div class="warn soft">'+An.idle+' gear'+(An.idle>1?'s are':' is')+' not connected to the driver.</div>';
+  if(!wh) wh='<div class="ok">Train is consistent — every tooth clears.</div>';
+  $('warns').innerHTML=wh;
+
+  var sh='';
+  for(i=0;i<An.stages.length;i++){
+    var st=An.stages[i], a=S.gears[st.from], b=S.gears[st.to];
+    var r = st.type==='shaft' ? ('1 : 1 · plane '+((An.plane[st.to]||0)+1)) : fmtRatio(-b.z/a.z);
+    sh+='<div class="stage"><span class="tag'+(st.type==='shaft'?' shaft':'')+'">'+(st.type==='shaft'?'shaft':'mesh')+'</span>'+
+        '<span>'+a.id+' → '+b.id+'</span><span class="num">'+r+'</span></div>';
+  }
+  if(!sh) sh='<div class="ok">Add a second gear to form a stage.</div>';
+  $('stages').innerHTML=sh;
+}
+function syncInspector(){
+  var g=S.sel!=null?gById(S.sel):null;
+  $('gname').textContent = g? ('#'+g.id) : '—';
+  var dis=!g;
+  ['pZ','pM','pS','pB'].forEach(function(id){$(id).disabled=dis});
+  if(!g){ $('vZ').textContent=$('vM').textContent=$('vS').textContent=$('vB').textContent='—'; $('geom').textContent='—'; return; }
+  $('pZ').value=g.z; $('vZ').textContent=g.z+'T';
+  $('pM').value=g.m; $('vM').textContent=g.m+' mm';
+  $('pS').value=g.spokes; $('vS').textContent=g.spokes||'solid';
+  $('pB').value=g.bore; $('vB').textContent=g.bore+' mm';
+  var al=document.querySelectorAll('[data-al]');
+  for(var i=0;i<al.length;i++) al[i].classList.toggle('on', parseFloat(al[i].dataset.al)===g.al);
+  var sw=document.querySelectorAll('.sw');
+  for(i=0;i<sw.length;i++) sw[i].classList.toggle('on', sw[i].dataset.fin===g.fin);
+  var gg=geo(g);
+  $('geom').innerHTML='pitch Ø '+(gg.r*2).toFixed(1)+' · tip Ø '+(gg.ra*2).toFixed(1)+' · base Ø '+(gg.rb*2).toFixed(1)+' mm'+
+    (gg.pointed?' · <span style="color:var(--brass)">tip trimmed</span>':'');
+}
+
+function bindRange(id,key,fmt,round){
+  $(id).addEventListener('input',function(){
+    var g=S.sel!=null?gById(S.sel):null; if(!g) return;
+    var v=parseFloat(this.value); if(round) v=Math.round(v);
+    g[key]=v; syncInspector(); syncPanel(); save();
+  });
+}
+bindRange('pZ','z',null,true);
+bindRange('pM','m',null,false);
+bindRange('pS','spokes',null,true);
+bindRange('pB','bore',null,false);
+
+(function(){
+  var h='';
+  for(var i=0;i<FINISH.length;i++)
+    h+='<button class="sw" data-fin="'+FINISH[i].k+'" title="'+FINISH[i].k+'" style="background:linear-gradient(135deg,'+FINISH[i].hi+','+FINISH[i].lo+')"></button>';
+  $('swatches').innerHTML=h;
+  $('swatches').addEventListener('click',function(ev){
+    var b=ev.target.closest('.sw'); if(!b) return;
+    var g=S.sel!=null?gById(S.sel):null; if(!g) return;
+    g.fin=b.dataset.fin; syncInspector(); save();
+  });
+})();
+document.addEventListener('click',function(ev){
+  var b=ev.target.closest('[data-al]');
+  if(b){
+    var g=S.sel!=null?gById(S.sel):null; if(!g) return;
+    g.al=parseFloat(b.dataset.al); syncInspector(); syncPanel(); save(); return;
+  }
+  if(ev.target.closest('[data-close]')){
+    var m=ev.target.closest('.modal'); if(m) m.classList.remove('show'); return;
+  }
+  if(ev.target.classList && ev.target.classList.contains('modal')) ev.target.classList.remove('show');
+});
+
+/* ---------------- header actions ---------------- */
+function toggleRun(){
+  S.running=!S.running;
+  $('run').textContent=S.running?'⏸ Pause':'▶ Run';
+  $('run').classList.toggle('primary',S.running);
+}
+$('run').addEventListener('click',toggleRun);
+$('rpm').addEventListener('input',function(){
+  S.rpm=parseFloat(this.value);
+  $('rpmv').textContent=S.rpm+' rpm';
+  syncPanel(); save();
+});
+$('tAdd').addEventListener('click',addGear);
+$('tDup').addEventListener('click',dupSel);
+$('tDel').addEventListener('click',delSel);
+$('tFit').addEventListener('click',fitView);
+$('mkDup').addEventListener('click',dupSel);
+$('mkDriver').addEventListener('click',function(){
+  if(S.sel==null) return;
+  S.driver=S.sel; syncPanel(); save(); toast('Gear '+S.sel+' is the input');
+});
+function tgl(id,key){
+  $(id).addEventListener('click',function(){
+    S.show[key]=!S.show[key]; this.classList.toggle('on',S.show[key]); save();
+  });
+}
+tgl('tTeeth','teeth'); tgl('tPitch','pitch'); tgl('tLabel','label');
+$('sheetbtn').addEventListener('click',function(){ $('aside').classList.toggle('open'); });
+$('presets').addEventListener('click',function(){ $('mPreset').classList.add('show'); });
+$('solve').addEventListener('click',function(){ $('mSolve').classList.add('show'); });
+$('exp').addEventListener('click',function(){ $('mExp').classList.add('show'); });
+$('bClear').addEventListener('click',function(){
+  S.gears=[]; S.sel=null; S.driver=null; pathCache={};
+  addGear(); fitView(); toast('Bench cleared');
+});
+
+/* ---------------- presets ---------------- */
+function layoutChain(specs){
+  /* specs: array of {z, m, shaft:boolean} — shaft=true means on the previous gear's shaft */
+  S.gears=[]; pathCache={};
+  var x=0, y=0, prev=null, dir=1, i;
+  for(i=0;i<specs.length;i++){
+    var sp=specs[i];
+    var g=mkGear({z:sp.z, m:sp.m||6, spokes:sp.z>=22?(sp.z>=40?6:5):0, bore:sp.z>=22?8:5,
+                  fin:FINISH[i%FINISH.length].k});
+    if(!prev){ g.x=0; g.y=0; }
+    else if(sp.shaft){ g.x=prev.x; g.y=prev.y; }
+    else{
+      var d=pitchR(prev)+pitchR(g);
+      var a=dir*(-0.42);
+      g.x=prev.x+Math.cos(a)*d; g.y=prev.y+Math.sin(a)*d;
+      dir=-dir;
+    }
+    S.gears.push(g); prev=g;
+  }
+  S.driver=S.gears.length?S.gears[0].id:null;
+  S.sel=S.driver;
+  fitView(); save(); syncPanel(); syncInspector();
+}
+var PRESETS=[
+  {n:'Clock train 1:60', d:'two compound stages, exact', s:[{z:10},{z:75},{z:10,shaft:true},{z:80}]},
+  {n:'Idler chain', d:'three gears, sense restored', s:[{z:20},{z:14},{z:20}]},
+  {n:'Compound reducer', d:'1 : 16 in two bites', s:[{z:11},{z:44},{z:11,shaft:true},{z:44}]},
+  {n:'Watch wheel + pinion', d:'fine module, 8-leaf pinion', s:[{z:8,m:3},{z:64,m:3}]},
+  {n:'Step-up drive', d:'big wheel turns a small one fast', s:[{z:72,m:4},{z:12,m:4}]},
+  {n:'Four-gear cascade', d:'alternating senses', s:[{z:18},{z:30},{z:14},{z:42}]}
+];
+(function(){
+  var h='';
+  for(var i=0;i<PRESETS.length;i++)
+    h+='<button data-p="'+i+'">'+PRESETS[i].n+'<small>'+PRESETS[i].d+'</small></button>';
+  $('plist').innerHTML=h;
+  $('plist').addEventListener('click',function(ev){
+    var b=ev.target.closest('[data-p]'); if(!b) return;
+    var p=PRESETS[parseInt(b.dataset.p,10)];
+    layoutChain(p.s.map(function(x){return {z:x.z, m:x.m||6, shaft:!!x.shaft}}));
+    $('mPreset').classList.remove('show');
+    toast(p.n+' on the bench');
+  });
+})();
+
+/* ---------------- ratio solver ---------------- */
+function solve(target){
+  var out=[], z;
+  var lo=9, hi=90;
+  /* single pair */
+  var bestOne=null;
+  for(z=lo;z<=hi;z++){
+    var z2=Math.round(z*target);
+    if(z2<lo||z2>hi) continue;
+    var err=Math.abs(z2/z-target)/target;
+    if(!bestOne||err<bestOne.err) bestOne={err:err, s:[{z:z},{z:z2}], label:z+'T → '+z2+'T'};
+  }
+  if(bestOne) out.push({kind:'Single pair', label:bestOne.label, err:bestOne.err, s:bestOne.s});
+  /* two-stage compound */
+  var best=[], a,b,c,d2;
+  for(a=lo;a<=40;a++) for(b=lo;b<=hi;b++){
+    var r1=b/a; if(r1<1&&target>1) continue;
+    var need=target/r1;
+    for(c=lo;c<=40;c++){
+      d2=Math.round(c*need);
+      if(d2<lo||d2>hi) continue;
+      var r=(b/a)*(d2/c);
+      var e=Math.abs(r-target)/target;
+      if(e<0.0025){
+        best.push({err:e, teeth:[a,b,c,d2], span:Math.max(b,d2)});
+        if(best.length>900) {a=1e9;b=1e9;c=1e9;}
+      }
+    }
+  }
+  best.sort(function(p,q){ return (p.err-q.err) || (p.span-q.span); });
+  var seen={}, added=0;
+  for(var i=0;i<best.length && added<5;i++){
+    var t=best[i].teeth, key=t.join(',');
+    if(seen[key]) continue; seen[key]=1;
+    out.push({
+      kind:'Compound',
+      label:t[0]+'T → '+t[1]+'T  ·  '+t[2]+'T → '+t[3]+'T',
+      err:best[i].err,
+      s:[{z:t[0]},{z:t[1]},{z:t[2],shaft:true},{z:t[3]}]
+    });
+    added++;
+  }
+  return out;
+}
+$('doSolve').addEventListener('click',function(){
+  var t=parseFloat($('target').value);
+  if(!isFinite(t)||t<=0){ $('slist').innerHTML='<div class="warn">Enter a positive ratio, e.g. 60 or 4.5.</div>'; return; }
+  var res=solve(t);
+  if(!res.length){ $('slist').innerHTML='<div class="warn soft">Nothing within range — try a ratio between 0.1 and 80.</div>'; return; }
+  var h='';
+  for(var i=0;i<res.length;i++){
+    h+='<button data-s="'+i+'"><span style="color:var(--brass);font-weight:600">'+res[i].kind+'</span>'+
+       '<span>'+res[i].label+'</span><span class="err">'+(res[i].err<1e-9?'exact':('±'+(res[i].err*100).toFixed(3)+'%'))+'</span></button>';
+  }
+  $('slist').innerHTML=h;
+  $('slist').onclick=function(ev){
+    var b=ev.target.closest('[data-s]'); if(!b) return;
+    var r=res[parseInt(b.dataset.s,10)];
+    layoutChain(r.s.map(function(x){return {z:x.z,m:6,shaft:!!x.shaft}}));
+    $('mSolve').classList.remove('show');
+    toast('Built '+r.kind.toLowerCase()+' · '+r.label);
+  };
+});
+
+/* ---------------- export ---------------- */
+function bbox(){
+  var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(var i=0;i<S.gears.length;i++){
+    var g=S.gears[i], R=outerR(g);
+    x0=Math.min(x0,g.x-R); x1=Math.max(x1,g.x+R);
+    y0=Math.min(y0,g.y-R); y1=Math.max(y1,g.y+R);
+  }
+  if(x0>x1){x0=y0=0;x1=y1=100;}
+  return {x0:x0,y0:y0,x1:x1,y1:y1};
+}
+function toSVG(){
+  var An=analyze(), b=bbox(), pad=8;
+  var w=(b.x1-b.x0)+pad*2, h=(b.y1-b.y0)+pad*2;
+  var s='<?xml version="1.0" encoding="UTF-8"?>\n';
+  s+='<svg xmlns="http://www.w3.org/2000/svg" width="'+w.toFixed(2)+'mm" height="'+h.toFixed(2)+'mm" viewBox="'+
+     (b.x0-pad).toFixed(2)+' '+(b.y0-pad).toFixed(2)+' '+w.toFixed(2)+' '+h.toFixed(2)+'">\n';
+  s+='<rect x="'+(b.x0-pad).toFixed(2)+'" y="'+(b.y0-pad).toFixed(2)+'" width="'+w.toFixed(2)+'" height="'+h.toFixed(2)+'" fill="#0b0f18"/>\n';
+  s+='<g fill-rule="evenodd">\n';
+  var ord=[]; for(var oi=0;oi<S.gears.length;oi++) ord.push(oi);
+  ord.sort(function(a,b){return (An.plane[a]||0)-(An.plane[b]||0)});
+  for(var ii=0;ii<ord.length;ii++){
+    var i=ord[ii];
+    var g=S.gears[i], gg=geo(g), f=finishOf(g.fin);
+    var ang=(angleOf(An,i)*180/Math.PI).toFixed(3);
+    s+='<g transform="translate('+g.x.toFixed(3)+' '+g.y.toFixed(3)+') rotate('+ang+')">';
+    s+='<path d="'+gg.d+'" fill="'+f.body+'" stroke="#0a0e16" stroke-width="'+(g.m*0.07).toFixed(3)+'"/>';
+    s+='</g>\n';
+  }
+  s+='</g>\n';
+  s+='<g font-family="system-ui,sans-serif" font-size="'+Math.max(3,(b.x1-b.x0)/60).toFixed(2)+'" fill="#8794b0">';
+  for(i=0;i<S.gears.length;i++){
+    var gi=S.gears[i];
+    s+='<text x="'+gi.x.toFixed(2)+'" y="'+(gi.y+outerR(gi)+Math.max(3.4,(b.x1-b.x0)/52)).toFixed(2)+'" text-anchor="middle">'+gi.z+'T m'+gi.m+'</text>';
+  }
+  s+='</g>\n</svg>\n';
+  return s;
+}
+function dl(name,blob){
+  var u=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=u; a.download=name; document.body.appendChild(a); a.click();
+  setTimeout(function(){URL.revokeObjectURL(u);a.remove();},900);
+}
+function expSVG(){
+  var txt=toSVG();
+  dl('escapement-train.svg',new Blob([txt],{type:'image/svg+xml'}));
+  toast('SVG exported · '+(txt.length/1024).toFixed(1)+' KB');
+}
+function expPNG(){
+  var b=bbox(), pad=20, scale=2;
+  var w=Math.max(16,Math.round(((b.x1-b.x0)+pad*2)*scale));
+  var h=Math.max(16,Math.round(((b.y1-b.y0)+pad*2)*scale));
+  w=Math.min(w,4200); h=Math.min(h,4200);
+  var oc=document.createElement('canvas'); oc.width=w; oc.height=h;
+  var oct=oc.getContext('2d');
+  var old={cv:cv,ctx:ctx,W:W,H:H,DPR:DPR,view:{x:S.view.x,y:S.view.y,s:S.view.s}};
+  ctx=oct; W=w; H=h; DPR=1;
+  var sc=Math.min(w/((b.x1-b.x0)+pad*2), h/((b.y1-b.y0)+pad*2));
+  S.view.s=sc; S.view.x=w/2-(b.x0+b.x1)/2*sc; S.view.y=h/2-(b.y0+b.y1)/2*sc;
+  draw();
+  ctx=old.ctx; W=old.W; H=old.H; DPR=old.DPR; S.view=old.view;
+  oc.toBlob(function(blob){
+    if(!blob){toast('PNG export failed');return}
+    dl('escapement-bench.png',blob);
+    toast('PNG exported · '+(blob.size/1024).toFixed(0)+' KB');
+  },'image/png');
+}
+function doc(){
+  return {v:1,gears:S.gears,driver:S.driver,rpm:S.rpm,show:S.show,nextId:S.nextId};
+}
+function expJSON(){
+  var t=JSON.stringify(doc(),null,2);
+  dl('escapement-train.json',new Blob([t],{type:'application/json'}));
+  toast('JSON exported · '+(t.length/1024).toFixed(1)+' KB');
+}
+function b64e(s){
+  return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function b64d(s){
+  s=s.replace(/-/g,'+').replace(/_/g,'/');
+  while(s.length%4) s+='=';
+  return decodeURIComponent(escape(atob(s)));
+}
+function expLink(){
+  var h='#'+b64e(JSON.stringify(doc()));
+  try{ history.replaceState(null,'',location.pathname+location.search+h); }catch(e){}
+  var url=location.href;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(function(){toast('Share link copied');},function(){toast('Link is in the address bar');});
+  } else toast('Link is in the address bar');
+}
+$('eSvg').addEventListener('click',expSVG); $('bSvg').addEventListener('click',expSVG);
+$('ePng').addEventListener('click',expPNG); $('bPng').addEventListener('click',expPNG);
+$('eJson').addEventListener('click',expJSON); $('bJson').addEventListener('click',expJSON);
+$('eLink').addEventListener('click',expLink); $('bLink').addEventListener('click',expLink);
+
+/* ---------------- persistence ---------------- */
+var KEY='escapement_v1';
+var saveT=0;
+function save(){
+  clearTimeout(saveT);
+  saveT=setTimeout(function(){
+    try{ localStorage.setItem(KEY, JSON.stringify(doc())); }catch(e){}
+  },260);
+}
+function load(d){
+  if(!d||!d.gears||!d.gears.length) return false;
+  S.gears=d.gears.map(function(g){return mkGear(g)});
+  S.nextId=Math.max(1,(d.nextId||1));
+  for(var i=0;i<S.gears.length;i++) S.nextId=Math.max(S.nextId,S.gears[i].id+1);
+  S.driver = d.driver!=null && idxById(d.driver)>=0 ? d.driver : S.gears[0].id;
+  S.rpm = (typeof d.rpm==='number')?d.rpm:26;
+  if(d.show) S.show={teeth:!!d.show.teeth, pitch:!!d.show.pitch, label:!!d.show.label};
+  S.sel=S.driver;
+  return true;
+}
+
+function toast(msg){
+  var t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t=setTimeout(function(){t.classList.remove('show')},1700);
+}
+
+/* ---------------- boot ---------------- */
+function boot(){
+  resize();
+  var ok=false;
+  if(location.hash.length>4){
+    try{ ok=load(JSON.parse(b64d(location.hash.slice(1)))); }catch(e){ ok=false; }
+  }
+  if(!ok){
+    try{ ok=load(JSON.parse(localStorage.getItem(KEY)||'null')); }catch(e){ ok=false; }
+  }
+  if(!ok){
+    layoutChain([{z:19,m:6},{z:57,m:6},{z:17,m:6,shaft:true},{z:51,m:6}]);
+  }
+  $('run').textContent=S.running?'⏸ Pause':'▶ Run';
+  $('rpm').value=S.rpm; $('rpmv').textContent=S.rpm+' rpm';
+  $('tTeeth').classList.toggle('on',S.show.teeth);
+  $('tPitch').classList.toggle('on',S.show.pitch);
+  $('tLabel').classList.toggle('on',S.show.label);
+  fitView(); syncPanel(); syncInspector();
+  rafId=requestAnimationFrame(tick);
+}
+window.addEventListener('resize',function(){
+  var old={x:S.view.x,y:S.view.y,s:S.view.s};
+  resize();
+  S.view=old;
+});
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden){ if(rafId) cancelAnimationFrame(rafId); rafId=0; }
+  else if(!rafId){ lastT=0; rafId=requestAnimationFrame(tick); }
+});
+boot();
+window.__esc={S:S,analyze:analyze,geo:geo,toSVG:toSVG,solve:solve,layoutChain:layoutChain,addGear:addGear,fitView:fitView};
+})();
+</script>
+</body>
+</html>
