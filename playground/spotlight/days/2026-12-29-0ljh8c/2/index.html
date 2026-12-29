@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drop 2 — Corners Without a Kink</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#060d0b;--ink:#e6f4ee;--dim:#7f9c91;--acc:#34d399;--line:rgba(52,211,153,.22)}
+  html,body{min-height:100%;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{padding:84px 20px 116px;display:flex;flex-direction:column;align-items:center;gap:24px}
+  .back-link{position:fixed;top:14px;left:14px;z-index:40;padding:9px 14px;font-size:12.5px;
+    text-decoration:none;color:var(--ink);background:rgba(10,22,18,.76);backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:999px}
+  .back-link:hover{border-color:var(--acc)}
+  h1{font-size:clamp(20px,4.4vw,30px);font-weight:620;letter-spacing:-.02em;text-align:center}
+  h1 em{font-style:normal;color:var(--acc)}
+  .sub{font-size:13px;color:var(--dim);text-align:center;max-width:56ch;line-height:1.55}
+  .wrap{width:min(860px,100%);display:flex;flex-direction:column;gap:18px}
+  .ttl{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+  svg{display:block;width:100%;height:auto;overflow:visible}
+
+  #panel{position:fixed;top:14px;right:14px;z-index:40;width:236px;padding:12px;display:flex;
+    flex-direction:column;gap:9px;font-size:11.5px;border-radius:14px;
+    background:rgba(10,22,18,.76);backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);border:1px solid var(--line)}
+  #panel .lab{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);
+    display:flex;justify-content:space-between}
+  #panel .lab i{font-style:normal;color:var(--acc)}
+  #panel input[type=range]{width:100%;accent-color:var(--acc)}
+  #panel select{width:100%;font:inherit;font-size:11.5px;padding:5px;border-radius:8px;
+    background:#0d1f19;color:var(--ink);border:1px solid rgba(255,255,255,.12)}
+  #panel label.ck{display:flex;gap:7px;align-items:center;cursor:pointer}
+  #readout{font-size:10.5px;color:var(--dim);line-height:1.5;border-top:1px solid rgba(255,255,255,.08);padding-top:8px}
+  #readout b{color:var(--acc)}
+  @media (max-width:880px){#panel{position:static;width:min(380px,100%)}}
+
+  footer{position:fixed;left:0;right:0;bottom:0;padding:9px 14px;text-align:center;font-size:10.5px;
+    color:var(--dim);background:linear-gradient(transparent,rgba(6,13,11,.92));pointer-events:none}
+  footer a{color:var(--dim);pointer-events:auto}
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+
+<h1>Corners without a <em>kink</em></h1>
+<p class="sub">A circular corner meets its edge tangentially but its curvature jumps from 0 to 1/R in one
+step, and the eye reads that step as a crease. Ramp the curvature up and back down instead and the join
+disappears. The combs below are drawn from the same curvature function that draws the panels.</p>
+
+<div class="wrap">
+  <div class="ttl">Three profiles, same corner extent — combs show curvature along the outline</div>
+  <svg id="compare" viewBox="0 0 860 260" aria-label="Three corner profiles compared"></svg>
+</div>
+
+<div class="wrap">
+  <div class="ttl">A panel grid clipped with the selected profile</div>
+  <svg id="bento" viewBox="0 0 860 430" aria-label="Panel grid with continuous corners"></svg>
+</div>
+
+<div id="panel">
+  <div class="lab">Profile</div>
+  <select id="prof">
+    <option value="arc">Circular arc — G¹</option>
+    <option value="clothoid">Clothoid shoulders — G²</option>
+    <option value="smooth" selected>Smoothstep ramp — G²</option>
+    <option value="smoother">Smootherstep ramp — G³</option>
+  </select>
+  <div class="lab">Corner extent <i id="vd">54</i></div>
+  <input type="range" id="d" min="12" max="110" step="1" value="54">
+  <div class="lab">Shoulder <i id="vp">40%</i></div>
+  <input type="range" id="p" min="5" max="50" step="1" value="40">
+  <label class="ck"><input type="checkbox" id="comb" checked> Curvature comb</label>
+  <label class="ck"><input type="checkbox" id="tang"> Tangent construction</label>
+  <div id="readout"></div>
+</div>
+
+<footer>Inspired by <a href="https://github.com/acrlw/continuity-design-system" target="_blank" rel="noopener">acrlw/continuity-design-system</a> · UI Spotlight Day 201 · Drop #2</footer>
+
+<script>
+(function () {
+'use strict';
+var N = 96; // samples per corner
+
+function smoothstep(t) { return t * t * (3 - 2 * t); }
+function smootherstep(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+// Curvature as a function of normalised arc length along one 90° corner.
+// A flat profile is a circular arc; ramping it in and out removes the
+// curvature step at the join with the straight edge.
+function profileFn(kind, p) {
+  if (kind === 'arc') return function () { return 1; };
+  var ramp = kind === 'clothoid' ? function (t) { return t; }
+           : kind === 'smooth' ? smoothstep : smootherstep;
+  return function (u) {
+    if (u < p) return ramp(u / p);
+    if (u > 1 - p) return ramp((1 - u) / p);
+    return 1;
+  };
+}
+// Integrate the curvature into a heading, then the heading into a path.
+// Returns unit-length-corner points starting at (0,0) heading +x and ending
+// heading +y, plus the curvature sampled at each point.
+var cornerCache = {};
+function unitCorner(kind, p) {
+  var key = kind + ':' + p.toFixed(3);
+  if (cornerCache[key]) return cornerCache[key];
+  var f = profileFn(kind, p), ds = 1 / N, i;
+  var I = 0;
+  for (i = 0; i < N; i++) I += f((i + 0.5) * ds) * ds;
+  var K = (Math.PI / 2) / I;            // scale so the corner turns exactly 90°
+  var x = 0, y = 0, th = 0, pts = [[0, 0, 0]];
+  for (i = 0; i < N; i++) {
+    var u = (i + 0.5) * ds, k = K * f(u);
+    x += Math.cos(th + k * ds / 2) * ds;
+    y += Math.sin(th + k * ds / 2) * ds;
+    th += k * ds;
+    pts.push([x, y, k]);
+  }
+  var out = { pts: pts, ext: Math.max(x, y), kmax: K };
+  cornerCache[key] = out;
+  return out;
+}
+// Place the unit corner at one of the four corners of a w×h box (y down, clockwise).
+var ROT = [
+  function (x, y, w, h, d) { return [w - d + x, y]; },        // top-right
+  function (x, y, w, h, d) { return [w - y, h - d + x]; },    // bottom-right
+  function (x, y, w, h, d) { return [d - x, h - y]; },        // bottom-left
+  function (x, y, w, h, d) { return [y, d - x]; }             // top-left
+];
+function cornerPts(c, w, h, d, idx) {
+  var s = d / c.ext, out = [];
+  for (var i = 0; i < c.pts.length; i++) {
+    var P = c.pts[i];
+    var q = ROT[idx](P[0] * s, P[1] * s, w, h, d);
+    out.push([q[0], q[1], P[2] / s]);   // curvature scales inversely with size
+  }
+  return out;
+}
+function boxPath(kind, p, w, h, d) {
+  d = Math.min(d, Math.min(w, h) / 2);
+  var c = unitCorner(kind, p), all = [], i;
+  for (i = 0; i < 4; i++) all = all.concat(cornerPts(c, w, h, d, i));
+  var dstr = 'M' + all[0][0].toFixed(2) + ' ' + all[0][1].toFixed(2);
+  for (i = 1; i < all.length; i++) dstr += 'L' + all[i][0].toFixed(2) + ' ' + all[i][1].toFixed(2);
+  return { d: dstr + 'Z', pts: all, inset: d };
+}
+function combPath(pts, scale) {
+  var s = '';
+  for (var i = 1; i < pts.length - 1; i++) {
+    if (i % 3) continue;
+    var a = pts[i - 1], b = pts[i + 1], c = pts[i];
+    var tx = b[0] - a[0], ty = b[1] - a[1], L = Math.hypot(tx, ty) || 1;
+    var nx = ty / L, ny = -tx / L, m = c[2] * scale;
+    s += 'M' + c[0].toFixed(2) + ' ' + c[1].toFixed(2) +
+         'L' + (c[0] + nx * m).toFixed(2) + ' ' + (c[1] + ny * m).toFixed(2);
+  }
+  return s;
+}
+function el(tag, attrs) {
+  var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+
+var LABELS = { arc: 'Circular arc', clothoid: 'Clothoid', smooth: 'Smoothstep', smoother: 'Smootherstep' };
+var BENTO = [
+  [0, 0, 420, 200, 'Hero'], [436, 0, 200, 200, 'Stat'], [652, 0, 208, 96, 'Pill'],
+  [652, 112, 208, 88, 'Tag'], [0, 216, 270, 214, 'Panel'], [286, 216, 350, 214, 'Chart'],
+  [652, 216, 208, 214, 'Side']
+];
+
+function render() {
+  var kind = document.getElementById('prof').value;
+  var p = +document.getElementById('p').value / 100;
+  var d = +document.getElementById('d').value;
+  var showComb = document.getElementById('comb').checked;
+  var showTang = document.getElementById('tang').checked;
+  document.getElementById('vd').textContent = d;
+  document.getElementById('vp').textContent = Math.round(p * 100) + '%';
+  document.getElementById('prof').disabled = false;
+  document.getElementById('p').disabled = (kind === 'arc');
+
+  // --- comparison row -------------------------------------------------
+  var cmp = document.getElementById('compare');
+  cmp.textContent = '';
+  var trio = ['arc', 'smooth', 'smoother'], S = 196, gap = 86;
+  trio.forEach(function (k, i) {
+    var g = el('g', { transform: 'translate(' + (i * (S + gap) + 60) + ',26)' });
+    var pp = boxPath(k, p, S, S, Math.min(d, S / 2));
+    g.appendChild(el('path', { d: pp.d, fill: k === kind ? 'rgba(52,211,153,.17)' : 'rgba(255,255,255,.045)',
+      stroke: k === kind ? '#34d399' : 'rgba(255,255,255,.3)', 'stroke-width': k === kind ? 2 : 1.2 }));
+    if (showComb) {
+      var kmaxC = 0;
+      pp.pts.forEach(function (q) { if (q[2] > kmaxC) kmaxC = q[2]; });
+      g.appendChild(el('path', { d: combPath(pp.pts, kmaxC ? 44 / kmaxC : 0), fill: 'none',
+        stroke: k === kind ? 'rgba(52,211,153,.85)' : 'rgba(255,255,255,.3)', 'stroke-width': 1 }));
+    }
+    var t = el('text', { x: S / 2, y: S + 30, fill: k === kind ? '#34d399' : '#7f9c91',
+      'font-size': 12, 'text-anchor': 'middle', 'font-family': 'system-ui, sans-serif' });
+    t.textContent = LABELS[k] + (k === 'arc' ? ' — curvature steps' : ' — curvature ramps');
+    g.appendChild(t);
+    cmp.appendChild(g);
+  });
+
+  // --- bento grid -----------------------------------------------------
+  var bento = document.getElementById('bento');
+  bento.textContent = '';
+  BENTO.forEach(function (b, i) {
+    var g = el('g', { transform: 'translate(' + b[0] + ',' + b[1] + ')' });
+    var pp = boxPath(kind, p, b[2], b[3], d);
+    var hue = 150 + i * 16;
+    g.appendChild(el('path', { d: pp.d, fill: 'hsl(' + hue + ' 42% 13%)',
+      stroke: 'hsl(' + hue + ' 60% 44% / .55)', 'stroke-width': 1.3 }));
+    if (showTang) {
+      g.appendChild(el('path', {
+        d: 'M0 0 H' + b[2] + ' V' + b[3] + ' H0 Z', fill: 'none',
+        stroke: 'rgba(255,255,255,.18)', 'stroke-width': 1, 'stroke-dasharray': '4 4'
+      }));
+    }
+    if (showComb) {
+      var km = 0;
+      pp.pts.forEach(function (q) { if (q[2] > km) km = q[2]; });
+      g.appendChild(el('path', { d: combPath(pp.pts, km ? 24 / km : 0), fill: 'none',
+        stroke: 'hsl(' + hue + ' 70% 60% / .55)', 'stroke-width': .9 }));
+    }
+    var t = el('text', { x: 16, y: 26, fill: 'hsl(' + hue + ' 55% 72%)', 'font-size': 12.5,
+      'font-family': 'system-ui, sans-serif', 'letter-spacing': '.08em' });
+    t.textContent = b[4].toUpperCase();
+    g.appendChild(t);
+    bento.appendChild(g);
+  });
+
+  var c = unitCorner(kind, p);
+  var arcR = (d / c.ext) / c.kmax;
+  document.getElementById('readout').innerHTML =
+    'Arc radius at the apex <b>' + arcR.toFixed(1) + '</b><br>' +
+    'Corner arc length <b>' + (d / c.ext).toFixed(1) + '</b><br>' +
+    'Samples per corner <b>' + N + '</b><br>' +
+    (kind === 'arc' ? 'Curvature jumps 0 → ' + (1 / arcR).toFixed(3) + ' at the join.'
+                    : 'Curvature reaches ' + (1 / arcR).toFixed(3) + ' and returns to 0 at both joins.');
+}
+['prof', 'd', 'p', 'comb', 'tang'].forEach(function (id) {
+  var e = document.getElementById(id);
+  e.addEventListener('input', render);
+  e.addEventListener('change', render);
+});
+render();
+})();
+</script>
+</body>
+</html>
