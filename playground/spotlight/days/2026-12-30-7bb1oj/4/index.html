@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drop 4 — Pull the Cheek</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#140f03;--ink:#fdf4de;--dim:#a8936a;--acc:#fbbf24;--line:rgba(251,191,36,.24)}
+  html,body{height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{display:flex;flex-direction:column;align-items:center;gap:14px;padding:64px 16px 52px}
+  .back-link{position:fixed;top:14px;left:14px;z-index:40;padding:9px 14px;font-size:12.5px;
+    text-decoration:none;color:var(--ink);background:rgba(30,22,6,.82);backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:999px}
+  .back-link:hover{border-color:var(--acc)}
+  h1{font-size:clamp(18px,3.6vw,25px);font-weight:620;letter-spacing:-.025em;text-align:center}
+  h1 em{font-style:normal;color:var(--acc)}
+  .sub{font-size:12.5px;color:var(--dim);text-align:center;max-width:62ch;line-height:1.55}
+  #row{flex:1;min-height:0;width:min(1020px,100%);display:grid;gap:14px;grid-template-columns:repeat(3,1fr)}
+  .face{position:relative;border:1px solid rgba(255,255,255,.09);border-radius:18px;overflow:hidden;
+    background:radial-gradient(120% 90% at 50% 18%,rgba(251,191,36,.1),rgba(255,255,255,.02));
+    display:flex;flex-direction:column}
+  .face canvas{flex:1;width:100%;display:block;touch-action:none;cursor:grab}
+  .face canvas:active{cursor:grabbing}
+  .face .tag{position:absolute;left:12px;top:11px;font-size:10.5px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--dim)}
+  .face .read{position:absolute;right:12px;top:11px;font-size:11px;color:var(--dim);
+    font-variant-numeric:tabular-nums}
+  .face .hint{position:absolute;left:12px;bottom:11px;right:12px;font-size:11.5px;color:var(--dim);line-height:1.45}
+  #panel{display:flex;gap:11px;align-items:center;flex-wrap:wrap;justify-content:center;
+    padding:9px 13px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+  #panel label{font-size:11.5px;color:var(--dim);display:flex;align-items:center;gap:7px}
+  #panel b{color:var(--ink);font-variant-numeric:tabular-nums;min-width:30px;text-align:right;font-weight:500}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:3px;border-radius:3px;width:92px;
+    background:rgba(255,255,255,.18);outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:var(--acc);cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--acc);cursor:pointer}
+  footer{position:fixed;bottom:12px;left:0;right:0;text-align:center;font-size:11px;color:var(--dim)}
+  footer a{color:var(--dim)}
+  @media (max-width:880px){ #row{grid-template-columns:1fr;overflow:auto} .sub{display:none}
+    #panel{order:3} }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<h1>Pull the cheek, <em>and it pulls back</em></h1>
+<p class="sub">Nobody draws a face live from numbers and lets you drag it around. Here is the part that
+   makes it feel alive: a lattice of springs under the drawing, so a grab moves the tissue near your
+   finger, drags the rest along behind it, and overshoots on the way home.</p>
+
+<div id="row"></div>
+
+<div id="panel">
+  <label>Stiffness <input id="k" type="range" min="4" max="40" value="16"><b id="kv">16</b></label>
+  <label>Damping <input id="d" type="range" min="40" max="99" value="86"><b id="dv">.86</b></label>
+  <label>Grab <input id="g" type="range" min="20" max="90" value="44"><b id="gv">44</b></label>
+</div>
+<footer>Inspired by <a href="https://github.com/EddizEge/nobody" target="_blank" rel="noopener">EddizEge/nobody</a> · UI Spotlight Day 202 · Drop #4</footer>
+
+<script>
+"use strict";
+(function(){
+const PRESETS=[
+  {name:'Soft', k:0.6, damp:0.90, tint:'#f3c88a', hint:'Loose tissue: a slow pull travels a long way and takes its time coming back.'},
+  {name:'Firm', k:1.5, damp:0.84, tint:'#e9b06f', hint:'Tighter springs. The same drag moves less of the face and settles in half the time.'},
+  {name:'Set',  k:3.0, damp:0.70, tint:'#d79a58', hint:'Almost rigid, heavily damped — it reads as a mask rather than a face.'}
+];
+const N=13;                               // lattice resolution
+const $=id=>document.getElementById(id);
+const faces=PRESETS.map((p,i)=>{
+  const el=document.createElement('div'); el.className='face';
+  el.innerHTML='<span class="tag">'+p.name+'</span><span class="read" id="rd'+i+'">rest</span>'+
+    '<canvas></canvas><p class="hint">'+p.hint+'</p>';
+  $('row').appendChild(el);
+  const cv=el.querySelector('canvas');
+  return {...p, el, cv, ctx:cv.getContext('2d'), nodes:null, W:0, H:0, grab:null, energy:0, blink:Math.random()*4};
+});
+function initNodes(f){
+  f.nodes=[];
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+    const x=i/(N-1), y=j/(N-1);
+    f.nodes.push({x,y,px:x,py:y,vx:0,vy:0,rx:x,ry:y});
+  }
+}
+function nodeAt(f,i,j){ return f.nodes[j*N+i]; }
+function step(f,dt){
+  const K=+$('k').value*0.1*f.k, D=Math.pow(+$('d').value/100, 60*dt/1);
+  const NB=0.42;
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+    const n=nodeAt(f,i,j);
+    let fx=(n.rx-n.x)*K, fy=(n.ry-n.y)*K;
+    const nb=[[i-1,j],[i+1,j],[i,j-1],[i,j+1]];
+    for(const [a,b] of nb){
+      if(a<0||b<0||a>=N||b>=N) continue;
+      const m=nodeAt(f,a,b);
+      fx+=((m.x-m.rx)-(n.x-n.rx))*K*NB;
+      fy+=((m.y-m.ry)-(n.y-n.ry))*K*NB;
+    }
+    n.vx=(n.vx+fx*dt*60)*D; n.vy=(n.vy+fy*dt*60)*D;
+    n.x+=n.vx*dt; n.y+=n.vy*dt;
+  }
+  if(f.grab){
+    const R=+$('g').value/400;
+    for(const n of f.nodes){
+      const dx=n.rx-f.grab.ox, dy=n.ry-f.grab.oy;
+      const w=Math.exp(-(dx*dx+dy*dy)/(2*R*R));
+      if(w<0.01) continue;
+      const tx=n.rx+f.grab.dx*w, ty=n.ry+f.grab.dy*w;
+      n.x+=(tx-n.x)*Math.min(1,w*0.6); n.y+=(ty-n.y)*Math.min(1,w*0.6);
+      n.vx*=0.6; n.vy*=0.6;
+    }
+  }
+  let e=0; for(const n of f.nodes) e+=Math.hypot(n.x-n.rx,n.y-n.ry);
+  f.energy=e/f.nodes.length;
+}
+// bilinear sample of the displaced lattice: everything drawn goes through here
+function warp(f,x,y){
+  const u=Math.min(0.999,Math.max(0,x))*(N-1), v=Math.min(0.999,Math.max(0,y))*(N-1);
+  const i=Math.floor(u), j=Math.floor(v), s=u-i, t=v-j;
+  const a=nodeAt(f,i,j), b=nodeAt(f,Math.min(N-1,i+1),j),
+        c=nodeAt(f,i,Math.min(N-1,j+1)), d=nodeAt(f,Math.min(N-1,i+1),Math.min(N-1,j+1));
+  const dx=(a.x-a.rx)*(1-s)*(1-t)+(b.x-b.rx)*s*(1-t)+(c.x-c.rx)*(1-s)*t+(d.x-d.rx)*s*t;
+  const dy=(a.y-a.ry)*(1-s)*(1-t)+(b.y-b.ry)*s*(1-t)+(c.y-c.ry)*(1-s)*t+(d.y-d.ry)*s*t;
+  return [(x+dx)*f.W, (y+dy)*f.H];
+}
+function stroke(f,pts,close,width,col,fill){
+  const c=f.ctx;
+  c.beginPath();
+  pts.forEach((p,k)=>{ const q=warp(f,p[0],p[1]); k?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]); });
+  if(close) c.closePath();
+  if(fill){ c.fillStyle=fill; c.fill(); }
+  if(col){ c.lineWidth=width; c.strokeStyle=col; c.lineJoin='round'; c.lineCap='round'; c.stroke(); }
+}
+function ellipsePts(cx,cy,rx,ry,steps,from,to){
+  const pts=[]; const a0=from||0, a1=to===undefined?Math.PI*2:to;
+  for(let k=0;k<=steps;k++){ const a=a0+(a1-a0)*k/steps;
+    pts.push([cx+Math.cos(a)*rx, cy+Math.sin(a)*ry]); }
+  return pts;
+}
+function drawFace(f,time,look){
+  const c=f.ctx;
+  c.clearRect(0,0,f.W,f.H);
+  const squash=Math.min(1,f.energy*7);
+  // head
+  stroke(f,ellipsePts(.5,.52,.3,.36,72),true,2.5,'rgba(0,0,0,.35)',f.tint);
+  // cheek shading follows the lattice too
+  stroke(f,ellipsePts(.34,.6,.075,.055,28),true,0,null,'rgba(190,110,70,.22)');
+  stroke(f,ellipsePts(.66,.6,.075,.055,28),true,0,null,'rgba(190,110,70,.22)');
+  // hair line
+  stroke(f,ellipsePts(.5,.47,.3,.33,40,Math.PI*1.08,Math.PI*1.92),false,9,'rgba(60,40,22,.85)');
+  const blink = (f.blink%4.6)<0.13 ? 0.12 : 1;
+  for(const s of [-1,1]){
+    const ex=.5+s*.105, ey=.47;
+    stroke(f,ellipsePts(ex,ey,.045,.032*blink*(1-squash*.3),26),true,1.6,'rgba(60,40,22,.8)','#fff8ec');
+    const px=ex+look.x*.013, py=ey+look.y*.011;
+    stroke(f,ellipsePts(px,py,.017,.017*blink,18),true,0,null,'#2b1d12');
+    // brow lifts with the pull underneath it
+    const lift=(nodeAt(f,Math.round((ex)* (N-1)),3).y-nodeAt(f,Math.round(ex*(N-1)),3).ry)*0.7;
+    stroke(f,[[ex-.055,ey-.08+lift],[ex,ey-.095+lift],[ex+.055,ey-.077+lift]],false,3.4,'rgba(60,40,22,.78)');
+  }
+  // nose + mouth
+  stroke(f,[[.5,.5],[.485,.595],[.515,.6]],false,2.4,'rgba(120,70,40,.6)');
+  const mo=.025+squash*.04;
+  stroke(f,[[.44,.68],[.5,.68+mo],[.56,.68]],false,3.2,'rgba(110,50,40,.85)');
+  // the lattice itself, faint, so the mechanism is visible while you drag
+  if(f.grab||f.energy>0.004){
+    c.strokeStyle='rgba(251,191,36,'+Math.min(.3,f.energy*18)+')'; c.lineWidth=1;
+    c.beginPath();
+    for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+      const p=warp(f,i/(N-1),j/(N-1));
+      if(i<N-1){ const q=warp(f,(i+1)/(N-1),j/(N-1)); c.moveTo(p[0],p[1]); c.lineTo(q[0],q[1]); }
+      if(j<N-1){ const q=warp(f,i/(N-1),(j+1)/(N-1)); c.moveTo(p[0],p[1]); c.lineTo(q[0],q[1]); }
+    }
+    c.stroke();
+  }
+}
+let pointer={x:0.5,y:0.4};
+function fit(f){
+  const r=f.cv.getBoundingClientRect(), d=Math.min(devicePixelRatio||1,2);
+  f.W=Math.max(1,r.width); f.H=Math.max(1,r.height);
+  f.cv.width=f.W*d; f.cv.height=f.H*d; f.ctx.setTransform(d,0,0,d,0,0);
+}
+faces.forEach(f=>{
+  initNodes(f);
+  const loc=e=>{ const r=f.cv.getBoundingClientRect();
+    return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]; };
+  f.cv.addEventListener('pointerdown',e=>{
+    f.cv.setPointerCapture(e.pointerId);
+    const [x,y]=loc(e); f.grab={ox:x,oy:y,dx:0,dy:0};
+    document.getElementById('rd'+faces.indexOf(f)).textContent='held';
+  });
+  f.cv.addEventListener('pointermove',e=>{
+    const [x,y]=loc(e); pointer={x,y};
+    if(f.grab){ f.grab.dx=x-f.grab.ox; f.grab.dy=y-f.grab.oy; }
+  });
+  const rel=()=>{ if(f.grab){ f.grab=null;
+    document.getElementById('rd'+faces.indexOf(f)).textContent='released'; } };
+  f.cv.addEventListener('pointerup',rel); f.cv.addEventListener('pointercancel',rel);
+  f.cv.addEventListener('pointerleave',rel);
+});
+['k','d','g'].forEach(id=>$(id).addEventListener('input',()=>{
+  $('kv').textContent=$('k').value;
+  $('dv').textContent=(+$('d').value/100).toFixed(2).slice(1);
+  $('gv').textContent=$('g').value;
+}));
+addEventListener('resize',()=>faces.forEach(fit));
+faces.forEach(fit);
+let last=performance.now();
+(function frame(now){
+  const dt=Math.min(0.033,(now-last)/1000); last=now;
+  faces.forEach((f,i)=>{
+    f.blink+=dt;
+    step(f,dt);
+    const look={x:(pointer.x-0.5)*2, y:(pointer.y-0.5)*2};
+    drawFace(f,now/1000,look);
+    const rd=document.getElementById('rd'+i);
+    if(!f.grab) rd.textContent = f.energy>0.004 ? 'settling '+(f.energy*100).toFixed(1) : 'rest';
+  });
+  requestAnimationFrame(frame);
+})(performance.now());
+})();
+</script>
+</body>
+</html>

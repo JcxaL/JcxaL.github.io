@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drop 3 — Break the Paragraph, Not the Line</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#120708;--ink:#fdeeee;--dim:#b08b8b;--acc:#f87171;--line:rgba(248,113,113,.24)}
+  html,body{height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{display:flex;flex-direction:column;align-items:center;gap:13px;padding:64px 16px 52px}
+  .back-link{position:fixed;top:14px;left:14px;z-index:40;padding:9px 14px;font-size:12.5px;
+    text-decoration:none;color:var(--ink);background:rgba(28,12,13,.8);backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:999px}
+  .back-link:hover{border-color:var(--acc)}
+  h1{font-size:clamp(18px,3.6vw,25px);font-weight:620;letter-spacing:-.025em;text-align:center}
+  h1 em{font-style:normal;color:var(--acc)}
+  .sub{font-size:12.5px;color:var(--dim);text-align:center;max-width:64ch;line-height:1.55}
+  #bar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center;
+    padding:9px 13px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+  #bar label{font-size:11.5px;color:var(--dim);display:flex;align-items:center;gap:7px}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:3px;border-radius:3px;width:96px;
+    background:rgba(255,255,255,.18);outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:var(--acc);cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--acc);cursor:pointer}
+  .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{font:inherit;font-size:12px;padding:6px 12px;background:none;border:0;color:var(--dim);cursor:pointer}
+  .seg button+button{border-left:1px solid var(--line)}
+  .seg button.on{background:rgba(248,113,113,.22);color:var(--ink)}
+  #cols{flex:1;min-height:0;width:min(1060px,100%);display:grid;gap:13px;
+        grid-template-columns:repeat(3,1fr);overflow:auto}
+  .col{border:1px solid rgba(255,255,255,.09);border-radius:14px;padding:13px;background:rgba(255,255,255,.025);
+       display:flex;flex-direction:column;gap:9px;min-width:0}
+  .col h2{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);
+          display:flex;justify-content:space-between;gap:8px}
+  .col h2 b{color:var(--acc);font-weight:600;font-variant-numeric:tabular-nums}
+  .para{font-size:14px;line-height:1.52;font-family:Georgia,"Times New Roman",serif}
+  .ln{display:flex;position:relative;white-space:pre;border-radius:3px}
+  .ln.tight{background:rgba(96,165,250,.13)}
+  .ln.loose{background:rgba(248,113,113,.15)}
+  .ln .w{flex:none}
+  .meter{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+  .meter i{height:3px;border-radius:2px;display:block;background:var(--acc);opacity:.75}
+  .foot{font-size:11px;color:var(--dim);line-height:1.5}
+  footer{position:fixed;bottom:12px;left:0;right:0;text-align:center;font-size:11px;color:var(--dim)}
+  footer a{color:var(--dim)}
+  @media (max-width:880px){ #cols{grid-template-columns:1fr} .sub{display:none} }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<h1>Break the paragraph, <em>not the line</em></h1>
+<p class="sub">Browsers justify greedily: each line takes as many words as fit, and the last line of a
+   tight paragraph pays for all of them. Score every possible set of breaks together and the same text
+   settles into spacing you stop noticing.</p>
+
+<div id="bar">
+  <label>Measure <input id="w" type="range" min="150" max="420" value="250"><b id="wv" style="color:var(--ink);font-variant-numeric:tabular-nums">250</b></label>
+  <label>Size <input id="fs" type="range" min="12" max="21" value="14"><b id="fsv" style="color:var(--ink)">14</b></label>
+  <label>Stretch <input id="st" type="range" min="20" max="120" value="60"><b id="stv" style="color:var(--ink)">.60</b></label>
+  <div class="seg" id="mode">
+    <button data-m="greedy">Greedy</button>
+    <button data-m="optimal" class="on">Whole paragraph</button>
+    <button data-m="both">Side by side</button>
+  </div>
+</div>
+
+<div id="cols"></div>
+<footer>Inspired by <a href="https://github.com/aidenybai/fast-justify" target="_blank" rel="noopener">aidenybai/fast-justify</a> · UI Spotlight Day 202 · Drop #3</footer>
+
+<script>
+"use strict";
+(function(){
+const TEXT = "Typesetting is an optimisation problem wearing a disguise. The browser walks a paragraph "+
+ "one line at a time, taking every word that fits and never looking back, which is why a single long "+
+ "word near the end can leave four loose lines behind it. TeX asks a different question: of all the ways "+
+ "to break this paragraph, which set of breaks costs the least overall? Each line is given a badness, "+
+ "the cube of how far its spaces had to stretch or shrink, and a short dynamic program finds the cheapest "+
+ "path through every feasible break. The result is not dramatic. It is simply a paragraph that nobody "+
+ "stops to look at, which is the whole point of setting type well.";
+const WORDS=TEXT.split(/\s+/);
+const SPECS=[{t:'Narrow measure',f:0.76},{t:'Normal measure',f:1},{t:'Wide measure',f:1.3}];
+const $=id=>document.getElementById(id);
+const mcv=document.createElement('canvas'), mctx=mcv.getContext('2d');
+let mode='optimal';
+
+function font(size){ return size+'px Georgia, "Times New Roman", serif'; }
+function measureAll(size){
+  mctx.font=font(size);
+  const w=WORDS.map(x=>mctx.measureText(x).width);
+  const sp=mctx.measureText(' ').width;
+  return {w,sp};
+}
+function greedy(M,width){
+  const lines=[]; let start=0, cur=0;
+  for(let i=0;i<WORDS.length;i++){
+    const add=(i===start?0:M.sp)+M.w[i];
+    if(cur+add>width && i>start){ lines.push([start,i]); start=i; cur=M.w[i]; }
+    else cur+=add;
+  }
+  lines.push([start,WORDS.length]);
+  return lines;
+}
+function optimal(M,width,stretch){
+  const n=WORDS.length;
+  const pre=new Float64Array(n+1);
+  for(let i=0;i<n;i++) pre[i+1]=pre[i]+M.w[i];
+  const cost=new Float64Array(n+1).fill(Infinity), from=new Int32Array(n+1).fill(-1);
+  cost[0]=0;
+  for(let j=1;j<=n;j++){
+    for(let i=j-1;i>=0;i--){
+      const words=j-i, natural=pre[j]-pre[i]+(words-1)*M.sp;
+      if(natural-width>width*0.02 && words>1) break;         // past the measure: stop extending
+      if(cost[i]===Infinity) continue;
+      const slack=width-natural, gaps=words-1;
+      let b;
+      if(j===n){ b = slack<0 ? 1e6 : 0; }                    // the last line just stops
+      else if(gaps===0){ b = 1e6; }
+      else {
+        const r=slack/(gaps*M.sp);                           // slack measured in spaces
+        if(r<-0.42 || r>3.4) b=1e6;                          // shrunk past reading, or absurdly loose
+        else b=100*Math.pow(Math.abs(r)/stretch,3)+(slack<0?30:0);
+      }
+      const c=cost[i]+b+ (j===n?0:1);                        // a small per-line charge
+      if(c<cost[j]){ cost[j]=c; from[j]=i; }
+    }
+  }
+  const lines=[]; let j=n;
+  while(j>0 && from[j]>=0){ lines.unshift([from[j],j]); j=from[j]; }
+  return lines.length?lines:greedy(M,width);
+}
+function lineStats(M,line,width,isLast){
+  const [a,b]=line, words=b-a;
+  let natural=(words-1)*M.sp;
+  for(let i=a;i<b;i++) natural+=M.w[i];
+  const gaps=Math.max(1,words-1);
+  const extra=isLast?0:(width-natural)/gaps;
+  const ratio=extra/M.sp;
+  return {natural,extra,ratio,words};
+}
+function renderPara(M,lines,width,size,label){
+  const el=document.createElement('div');
+  el.className='para'; el.style.width=width+'px'; el.style.fontSize=size+'px';
+  let worst=0, total=0;
+  lines.forEach((ln,k)=>{
+    const isLast=k===lines.length-1;
+    const st=lineStats(M,ln,width,isLast);
+    worst=Math.max(worst,Math.abs(st.ratio)); total+=Math.pow(Math.abs(st.ratio),3);
+    const d=document.createElement('div');
+    d.className='ln'+(isLast?'':st.ratio>1.25?' loose':st.ratio<-0.12?' tight':'');
+    d.style.gap=(M.sp+st.extra)+'px';
+    for(let i=ln[0];i<ln[1];i++){
+      const s=document.createElement('span'); s.className='w'; s.textContent=WORDS[i]; d.appendChild(s);
+    }
+    el.appendChild(d);
+  });
+  return {el,worst,total,lines:lines.length,label};
+}
+function build(){
+  const base=+$('w').value, size=+$('fs').value, stretch=+$('st').value/100;
+  $('wv').textContent=base; $('fsv').textContent=size; $('stv').textContent=(stretch).toFixed(2).slice(1);
+  const M=measureAll(size);
+  const host=$('cols'); host.innerHTML='';
+  SPECS.forEach(spec=>{
+    const width=Math.round(base*spec.f);
+    const col=document.createElement('div'); col.className='col';
+    const want = mode==='both' ? ['greedy','optimal'] : [mode];
+    const head=document.createElement('h2');
+    col.appendChild(head);
+    let summary=[];
+    want.forEach(m=>{
+      const lines = m==='greedy'? greedy(M,width) : optimal(M,width,stretch);
+      const r=renderPara(M,lines,width,size,m);
+      if(mode==='both'){
+        const tag=document.createElement('div');
+        tag.className='foot';
+        tag.textContent=(m==='greedy'?'Greedy':'Whole paragraph')+' · '+r.lines+' lines · worst gap '+
+          (1+r.worst).toFixed(2)+'×';
+        col.appendChild(tag);
+      }
+      col.appendChild(r.el);
+      const meter=document.createElement('div'); meter.className='meter';
+      (m==='greedy'?greedy(M,width):optimal(M,width,stretch)).forEach((ln,k,arr)=>{
+        const st=lineStats(M,ln,width,k===arr.length-1);
+        const i=document.createElement('i');
+        const v=Math.min(1,Math.abs(st.ratio)/2.4);
+        i.style.width=(12+v*88)+'%';
+        i.style.background=st.ratio>1.25?'#f87171':st.ratio<-0.12?'#60a5fa':'#34d399';
+        meter.appendChild(i);
+      });
+      col.appendChild(meter);
+      summary.push({m,...r});
+    });
+    const best=summary[summary.length-1];
+    head.innerHTML=spec.t+' · '+width+'px<b>worst '+(1+best.worst).toFixed(2)+'×</b>';
+    const note=document.createElement('div'); note.className='foot';
+    note.textContent = mode==='both'
+      ? 'One bar per line: green sits near its natural space, red is stretched past 2¼ spaces, blue is shrunk.'
+      : mode==='greedy'
+        ? 'Greedy takes every word that fits. One long word late in the paragraph is paid for by the lines before it.'
+        : 'Every break is scored together, so a line gives up a word to spare the three that follow.';
+    col.appendChild(note);
+    host.appendChild(col);
+  });
+}
+['w','fs','st'].forEach(id=>$(id).addEventListener('input',build));
+$('mode').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
+  mode=b.dataset.m; [...$('mode').children].forEach(x=>x.classList.toggle('on',x===b)); build(); });
+addEventListener('resize',build);
+build();
+})();
+</script>
+</body>
+</html>

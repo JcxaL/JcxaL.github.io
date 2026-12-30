@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drop 1 — A Thousand Studies, One Shader</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#04080f;--ink:#e8f3ff;--dim:#7c93ad;--acc:#38bdf8;--line:rgba(56,189,248,.26)}
+  html,body{height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .back-link{position:fixed;top:14px;left:14px;z-index:30;padding:9px 14px;font-size:12.5px;
+    text-decoration:none;color:var(--ink);background:rgba(4,12,22,.78);backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:999px}
+  .back-link:hover{border-color:var(--acc)}
+  header{position:fixed;top:60px;left:16px;z-index:20;max-width:min(46ch,76vw);pointer-events:none;
+    padding:14px 16px;border-radius:16px;background:rgba(4,10,18,.62);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.06)}
+  h1{font-size:clamp(19px,4.2vw,28px);font-weight:620;letter-spacing:-.025em}
+  h1 em{font-style:normal;color:var(--acc)}
+  .sub{margin-top:7px;font-size:12.5px;line-height:1.55;color:var(--dim)}
+  #panel{position:fixed;top:14px;right:14px;z-index:30;width:238px;padding:14px;border-radius:16px;
+    background:rgba(5,14,26,.76);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    border:1px solid var(--line);display:flex;flex-direction:column;gap:11px}
+  #panel h2{font-size:10.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--dim)}
+  .studies{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .studies button{font:inherit;font-size:11.5px;padding:7px 4px;border-radius:9px;cursor:pointer;
+    background:rgba(56,189,248,.08);color:var(--ink);border:1px solid var(--line);transition:background .15s}
+  .studies button.on{background:rgba(56,189,248,.3)}
+  .row{display:flex;align-items:center;gap:9px;font-size:11.5px;color:var(--dim)}
+  .row input{flex:1;-webkit-appearance:none;appearance:none;height:3px;border-radius:3px;
+    background:rgba(255,255,255,.18);outline:none}
+  .row input::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:var(--acc);cursor:pointer}
+  .row input::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--acc);cursor:pointer}
+  .row b{color:var(--ink);font-variant-numeric:tabular-nums;min-width:34px;text-align:right;font-weight:500}
+  .note{font-size:11px;line-height:1.5;color:var(--dim)}
+  footer{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);text-align:center;font-size:11px;
+    color:var(--dim);z-index:20;padding:6px 14px;border-radius:999px;background:rgba(4,10,18,.66);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);max-width:calc(100% - 24px)}
+  footer a{color:var(--dim)}
+  @media (max-width:760px){ #panel{right:10px;left:10px;top:auto;bottom:46px;width:auto}
+    header{top:58px;max-width:92vw} .studies{grid-template-columns:repeat(6,1fr)} }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<canvas id="gl"></canvas>
+<header>
+  <h1>A thousand studies, <em>one shader</em></h1>
+  <p class="sub">Woven cloth, animal fur and glacial ice are not three programs. They are the same
+     fragment shader given a different warp of the same coordinate field — and every one of them is
+     a handful of uniforms you can move.</p>
+</header>
+<div id="panel">
+  <h2>Study</h2>
+  <div class="studies" id="studies"></div>
+  <div class="row"><label>Scale</label><input id="uScale" type="range" min="2" max="24" step="0.5" value="9"><b id="vScale">9</b></div>
+  <div class="row"><label>Warp</label><input id="uWarp" type="range" min="0" max="100" value="42"><b id="vWarp">.42</b></div>
+  <div class="row"><label>Speed</label><input id="uSpeed" type="range" min="0" max="100" value="38"><b id="vSpeed">.38</b></div>
+  <div class="row"><label>Light</label><input id="uLight" type="range" min="0" max="100" value="62"><b id="vLight">.62</b></div>
+  <p class="note" id="note"></p>
+</div>
+<footer>Inspired by <a href="https://github.com/gokayfem/glsl-studies" target="_blank" rel="noopener">gokayfem/glsl-studies</a> · UI Spotlight Day 202 · Drop #1</footer>
+<script>
+"use strict";
+(function(){
+const cv=document.getElementById('gl');
+const gl=cv.getContext('webgl2')||cv.getContext('webgl');
+const VS=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
+const FS=`
+precision highp float;
+uniform vec2 res; uniform float t, scale, warp, light; uniform int mode;
+float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float noise(vec2 p){
+  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
+}
+float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<5;i++){ s+=a*noise(p); p*=2.03; a*=.5; } return s; }
+// the one field every study bends in its own way
+vec2 field(vec2 uv){
+  float n=fbm(uv*1.7+vec2(0.,t*.07));
+  float ang=n*6.2831*warp;
+  return uv+vec2(cos(ang),sin(ang))*warp*.35;
+}
+vec3 cloth(vec2 uv){
+  vec2 q=field(uv)*scale;
+  float warpTh=sin(q.x*3.1416), weftTh=sin(q.y*3.1416);
+  float over=step(0.,sin(floor(q.x)+floor(q.y))); // which thread is on top
+  float th=mix(weftTh,warpTh,over);
+  float sh=.55+.45*abs(th);
+  vec3 a=vec3(.85,.52,.26), b=vec3(.14,.33,.52);
+  vec3 col=mix(b,a,over)*sh;
+  col+=.12*fbm(q*6.);
+  return col;
+}
+vec3 fur(vec2 uv){
+  vec2 q=field(uv);
+  float strands=0.;
+  for(int i=0;i<4;i++){
+    float fi=float(i);
+    vec2 s=q*scale*(1.+fi*.37)+vec2(0.,t*(.12+fi*.05));
+    float n=fbm(s+fbm(s*.5)*1.4);
+    strands+=smoothstep(.45,.75,n)*(1.-fi*.18);
+  }
+  float d=clamp(strands*.42,0.,1.);
+  vec3 base=mix(vec3(.08,.05,.04),vec3(.93,.74,.42),d);
+  float rim=pow(1.-abs(uv.y*1.3),3.)*.6;
+  return base+rim*vec3(.4,.26,.12)*light;
+}
+vec3 glacier(vec2 uv){
+  vec2 q=field(uv)*scale*.42;
+  float h=fbm(q)+.5*fbm(q*2.7+vec2(t*.04,0.));
+  float terr=floor(h*9.)/9.;                     // ice terraces
+  float edge=smoothstep(.02,0.,abs(h*9.-floor(h*9.)-.5)-.42);
+  vec3 deep=vec3(.05,.19,.33), pale=vec3(.76,.93,1.);
+  vec3 col=mix(deep,pale,terr);
+  col+=edge*vec3(.5,.75,.9)*.5;
+  float spec=pow(max(0.,1.-length(uv*.9)),4.)*light;
+  return col+spec*.35;
+}
+void main(){
+  vec2 uv=(gl_FragCoord.xy-.5*res)/min(res.x,res.y);
+  vec3 col = mode==0 ? cloth(uv) : mode==1 ? fur(uv) : glacier(uv);
+  col*= .55+.75*light;
+  col=pow(max(col,0.),vec3(.88));
+  col*=1.-.42*dot(uv,uv);                        // gentle vignette
+  gl_FragColor=vec4(col,1.);
+}`;
+function sh(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog=gl.createProgram();
+gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));
+gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));
+gl.linkProgram(prog); gl.useProgram(prog);
+const buf=gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const loc=gl.getAttribLocation(prog,'p');
+gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const U={res:gl.getUniformLocation(prog,'res'),t:gl.getUniformLocation(prog,'t'),
+  scale:gl.getUniformLocation(prog,'scale'),warp:gl.getUniformLocation(prog,'warp'),
+  light:gl.getUniformLocation(prog,'light'),mode:gl.getUniformLocation(prog,'mode')};
+
+const STUDIES=[
+  {name:'Cloth', mode:0, scale:15, warp:14, speed:22, light:62,
+   note:'Two thread families, one step() deciding which one is on top at each crossing.'},
+  {name:'Fur',   mode:1, scale:7,  warp:48, speed:40, light:70,
+   note:'Four layers of warped noise, each thinner and slower than the one beneath it.'},
+  {name:'Ice',   mode:2, scale:11, warp:30, speed:18, light:55,
+   note:'The same noise, quantised into terraces, with the terrace edges lit separately.'}
+];
+let cur=0, t0=performance.now()/1000, time=0, speed=0.38;
+const $=id=>document.getElementById(id);
+$('studies').innerHTML=STUDIES.map((s,i)=>'<button data-i="'+i+'"'+(i?'':' class="on"')+'>'+s.name+'</button>').join('');
+$('studies').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
+  pick(+b.dataset.i); });
+function pick(i){
+  cur=i;
+  [...$('studies').children].forEach((b,k)=>b.classList.toggle('on',k===i));
+  const s=STUDIES[i];
+  set('uScale',s.scale); set('uWarp',s.warp); set('uSpeed',s.speed); set('uLight',s.light);
+  $('note').textContent=s.note;
+  sync();
+}
+function set(id,v){ $(id).value=v; }
+function sync(){
+  $('vScale').textContent=(+$('uScale').value).toFixed(1);
+  $('vWarp').textContent=(+$('uWarp').value/100).toFixed(2).slice(1);
+  $('vSpeed').textContent=(+$('uSpeed').value/100).toFixed(2).slice(1);
+  $('vLight').textContent=(+$('uLight').value/100).toFixed(2).slice(1);
+  speed=+$('uSpeed').value/100;
+}
+['uScale','uWarp','uSpeed','uLight'].forEach(id=>$(id).addEventListener('input',sync));
+// pointer nudges the warp so the surface answers the cursor
+let px=0.5;
+addEventListener('pointermove',e=>{ px=e.clientX/innerWidth; },{passive:true});
+function resize(){
+  const d=Math.min(devicePixelRatio||1,2);
+  cv.width=Math.round(innerWidth*d); cv.height=Math.round(innerHeight*d);
+  gl.viewport(0,0,cv.width,cv.height);
+}
+addEventListener('resize',resize); resize(); pick(0);
+let last=performance.now();
+(function frame(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now;
+  time+=dt*speed*2.2;
+  gl.uniform2f(U.res,cv.width,cv.height);
+  gl.uniform1f(U.t,time);
+  gl.uniform1f(U.scale,+$('uScale').value);
+  gl.uniform1f(U.warp,(+$('uWarp').value/100)*(0.72+px*0.55));
+  gl.uniform1f(U.light,+$('uLight').value/100);
+  gl.uniform1i(U.mode,STUDIES[cur].mode);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  requestAnimationFrame(frame);
+})(performance.now());
+})();
+</script>
+</body>
+</html>

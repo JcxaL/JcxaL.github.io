@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crease — Origami Fold Studio</title>
+<meta name="description" content="Draw a crease pattern, check it against Maekawa and Kawasaki, then fold it in 3D and export the sheet as SVG, PNG or JSON.">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#0c0a09; --panel:#151210; --panel2:#1c1816; --ink:#f4ede4; --dim:#9a8d80;
+    --line:rgba(255,255,255,.09); --mtn:#ef5350; --val:#4f88ff; --acc:#e8b84b;
+    --paper:#f3e9d8; --paperback:#d9a441;
+  }
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;overflow:hidden;touch-action:manipulation}
+  button,select,input{font:inherit;color:inherit}
+  button{cursor:pointer}
+
+  #app{height:100%;display:flex;flex-direction:column}
+
+  /* ---------- top bar ---------- */
+  #bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#191512,#120f0d);flex-wrap:wrap;z-index:5}
+  .brand{display:flex;align-items:baseline;gap:9px;margin-right:4px}
+  .brand b{font-size:16px;font-weight:650;letter-spacing:-.02em}
+  .brand span{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+  .seg{display:flex;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:rgba(255,255,255,.03)}
+  .seg button{background:none;border:0;padding:7px 12px;font-size:12.5px;color:var(--dim);
+    display:flex;align-items:center;gap:6px;transition:background .15s,color .15s}
+  .seg button+button{border-left:1px solid var(--line)}
+  .seg button.on{background:rgba(232,184,75,.16);color:var(--ink)}
+  .seg button i{width:11px;height:11px;border-radius:3px;display:block;background:currentColor;opacity:.85}
+  .seg button[data-tool="1"] i{background:var(--mtn)}
+  .seg button[data-tool="2"] i{background:var(--val)}
+  .seg button[data-tool="0"] i{background:#6b625a}
+  .spacer{flex:1}
+  .ghost{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:10px;padding:7px 12px;
+    font-size:12.5px;color:var(--ink);transition:background .15s,border-color .15s}
+  .ghost:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.22)}
+  .ghost.prim{background:rgba(232,184,75,.17);border-color:rgba(232,184,75,.45)}
+  .ghost.prim:hover{background:rgba(232,184,75,.28)}
+
+  /* ---------- main ---------- */
+  #main{flex:1;display:flex;min-height:0}
+  #stage{flex:1;position:relative;min-width:0;background:
+     radial-gradient(900px 600px at 50% 40%,rgba(232,184,75,.07),transparent 70%),#0c0a09}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #hud{position:absolute;left:12px;bottom:12px;display:flex;gap:7px;flex-wrap:wrap;max-width:calc(100% - 24px)}
+  .chip{font-size:11px;padding:5px 10px;border-radius:999px;background:rgba(18,15,13,.82);
+    border:1px solid var(--line);color:var(--dim);backdrop-filter:blur(8px)}
+  .chip b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+  .chip.bad{border-color:rgba(239,83,80,.5);color:#ffb4b2}
+  .chip.good{border-color:rgba(74,222,128,.42);color:#9ff0bd}
+  #foldwrap{position:absolute;right:12px;bottom:12px;display:flex;align-items:center;gap:10px;
+    padding:9px 13px;border-radius:14px;background:rgba(18,15,13,.84);border:1px solid var(--line);
+    backdrop-filter:blur(10px)}
+  #foldwrap label{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:3px;
+    background:rgba(255,255,255,.16);outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;
+    background:var(--acc);border:2px solid #241c0b;cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--acc);
+    border:2px solid #241c0b;cursor:pointer}
+  #fold{width:130px}
+  #foldval{font-size:12px;font-variant-numeric:tabular-nums;color:var(--ink);min-width:38px;text-align:right}
+
+  /* ---------- side panel ---------- */
+  #side{width:286px;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;
+    display:flex;flex-direction:column}
+  #side::-webkit-scrollbar{width:8px}
+  #side::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:5px}
+  .sec{padding:14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+  .sec h3{font-size:10.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--dim);font-weight:600}
+  .pcol{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .pbtn{display:flex;flex-direction:column;gap:5px;align-items:center;padding:8px 6px;border-radius:11px;
+    background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:11px;color:var(--dim);
+    transition:background .15s,border-color .15s,color .15s}
+  .pbtn:hover{background:rgba(232,184,75,.14);border-color:rgba(232,184,75,.4);color:var(--ink)}
+  .pbtn svg{width:36px;height:36px;display:block}
+  .row{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--dim)}
+  .row input[type=range]{flex:1}
+  .row b{color:var(--ink);font-variant-numeric:tabular-nums;font-size:12px;min-width:26px;text-align:right}
+  .stack{display:flex;flex-direction:column;gap:7px}
+  .mini{font-size:11.5px;line-height:1.55;color:var(--dim)}
+  .mini code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:5px;font-size:11px}
+  .vlist{display:flex;flex-direction:column;gap:5px;max-height:148px;overflow:auto}
+  .vlist::-webkit-scrollbar{width:7px}
+  .vlist::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:5px}
+  .vrow{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:9px;font-size:11.5px;
+    background:rgba(239,83,80,.09);border:1px solid rgba(239,83,80,.26);color:#ffc2c0;cursor:pointer}
+  .vrow:hover{background:rgba(239,83,80,.18)}
+  .vrow span{margin-left:auto;color:#ff9d9a;font-variant-numeric:tabular-nums}
+  .ok{padding:8px 10px;border-radius:9px;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.3);
+    color:#9ff0bd;font-size:11.5px}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .saverow{display:flex;gap:6px;align-items:center;font-size:11.5px;padding:6px 9px;border-radius:9px;
+    background:rgba(255,255,255,.04);border:1px solid var(--line)}
+  .saverow b{flex:1;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .saverow button{background:none;border:0;color:var(--dim);font-size:11px;padding:2px 4px}
+  .saverow button:hover{color:var(--ink)}
+
+  #toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);opacity:0;pointer-events:none;
+    padding:10px 16px;border-radius:12px;background:rgba(26,21,17,.95);border:1px solid var(--line);
+    font-size:12.5px;transition:opacity .25s,transform .25s;z-index:60;backdrop-filter:blur(10px)}
+  #toast.on{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:820px){
+    #main{flex-direction:column}
+    #stage{flex:1;min-height:45vh}
+    #side{width:100%;border-left:0;border-top:1px solid var(--line);max-height:44vh}
+    .brand span{display:none}
+    #foldwrap{left:12px;right:12px;justify-content:space-between}
+    #fold{flex:1}
+    #hud{bottom:62px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <div class="brand"><b>Crease</b><span>Origami Fold Studio</span></div>
+    <div class="seg" id="tools">
+      <button data-tool="1" class="on"><i></i>Mountain</button>
+      <button data-tool="2"><i></i>Valley</button>
+      <button data-tool="0"><i></i>Erase</button>
+    </div>
+    <div class="seg" id="views">
+      <button data-view="flat" class="on">Pattern</button>
+      <button data-view="fold">Fold</button>
+    </div>
+    <div class="spacer"></div>
+    <button class="ghost" id="animBtn">Animate</button>
+    <button class="ghost" id="shareBtn">Share link</button>
+    <button class="ghost prim" id="svgBtn">Export SVG</button>
+  </div>
+
+  <div id="main">
+    <div id="stage">
+      <canvas id="cv"></canvas>
+      <div id="hud">
+        <div class="chip">Creases <b id="cCount">0</b></div>
+        <div class="chip" id="cVerts">Vertices <b>0</b></div>
+        <div class="chip" id="cFlat">—</div>
+        <div class="chip" id="cSeam">Strain <b>—</b></div>
+      </div>
+      <div id="foldwrap">
+        <label for="fold">Fold</label>
+        <input type="range" id="fold" min="0" max="100" value="0">
+        <div id="foldval">0%</div>
+      </div>
+    </div>
+
+    <div id="side">
+      <div class="sec">
+        <h3>Pattern library</h3>
+        <div class="pcol" id="presets"></div>
+        <div class="mini" id="presetNote">Pick a classic sheet, or draw your own on the grid.</div>
+      </div>
+
+      <div class="sec">
+        <h3>Sheet</h3>
+        <div class="row"><label for="grid">Grid</label>
+          <input type="range" id="grid" min="4" max="16" step="2" value="8"><b id="gridv">8</b></div>
+        <div class="row"><label for="diag">Diagonals</label>
+          <select id="diag" class="ghost" style="flex:1;padding:6px 8px;border-radius:9px">
+            <option value="alt">Alternating</option>
+            <option value="fwd">All /</option>
+            <option value="back">All \</option>
+          </select></div>
+        <div class="row"><label for="paper">Paper</label>
+          <select id="paper" class="ghost" style="flex:1;padding:6px 8px;border-radius:9px">
+            <option value="kami">Kami — ivory / amber</option>
+            <option value="indigo">Indigo / bone</option>
+            <option value="moss">Moss / sand</option>
+            <option value="ash">Ash / rose</option>
+          </select></div>
+        <div class="btns">
+          <button class="ghost" id="clearBtn">Clear sheet</button>
+          <button class="ghost" id="invertBtn">Invert M ⇄ V</button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <h3>Flat-foldability</h3>
+        <div class="mini">Every interior vertex is checked twice: <b>Maekawa</b> wants
+          <code>|M − V| = 2</code>, <b>Kawasaki</b> wants alternate sector angles to sum to 180°.</div>
+        <div id="analysis"></div>
+      </div>
+
+      <div class="sec">
+        <h3>Export &amp; save</h3>
+        <div class="btns">
+          <button class="ghost" id="pngBtn">PNG view</button>
+          <button class="ghost" id="jsonBtn">JSON file</button>
+        </div>
+        <div class="row" style="gap:6px">
+          <input id="saveName" placeholder="Save as…" class="ghost"
+                 style="flex:1;padding:7px 10px;border-radius:9px;min-width:0">
+          <button class="ghost" id="saveBtn">Save</button>
+        </div>
+        <div class="stack" id="saves"></div>
+      </div>
+
+      <div class="sec">
+        <h3>How to draw</h3>
+        <div class="mini">The fold view drives every crease to the same angle, then projects the
+          mesh back to its rest lengths so the paper never stretches. Whatever it cannot reconcile is
+          reported as <b>strain</b> — a pattern reading above a few percent wants unequal angles.</div>
+        <div class="mini">Drag across the sheet to paint folds along grid lines and cell diagonals.
+          Painting the other diagonal of a cell re-splits it. <code>1</code> <code>2</code> <code>3</code>
+          switch tools, <code>F</code> flips to the fold view, <code>Space</code> animates.
+          In the fold view, drag to orbit.</div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+(function(){
+/* ============================================================ state */
+const PAPERS={
+  kami:{front:'#f3e9d8',back:'#dfa23c',glow:'#e8b84b'},
+  indigo:{front:'#e8eef7',back:'#3b5ea8',glow:'#6f9bff'},
+  moss:{front:'#eef2e2',back:'#6f8f4a',glow:'#a9cc6b'},
+  ash:{front:'#ece7e6',back:'#b4607a',glow:'#e58aa4'}
+};
+const S={
+  n:8, dirMode:'alt', paper:'kami',
+  h:null, v:null, d:null, dir:null,      // crease arrays + diagonal direction
+  tool:1, view:'flat', fold:0,
+  yaw:-0.62, pitch:0.78, anim:false, animDir:1
+};
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+
+function alloc(n){
+  S.h=Array.from({length:n+1},()=>new Uint8Array(n));   // h[j][i] : (i,j)-(i+1,j)
+  S.v=Array.from({length:n},()=>new Uint8Array(n+1));   // v[j][i] : (i,j)-(i,j+1)
+  S.d=Array.from({length:n},()=>new Uint8Array(n));     // d[j][i] : diagonal of cell
+  S.dir=Array.from({length:n},(_,j)=>Uint8Array.from({length:n},(_,i)=>defDir(i,j)));
+}
+function defDir(i,j){
+  if(S.dirMode==='fwd') return 1;
+  if(S.dirMode==='back') return 0;
+  return (i+j)&1;            // 0 = "\" (a-c), 1 = "/" (b-d)
+}
+function resetDirs(){ for(let j=0;j<S.n;j++) for(let i=0;i<S.n;i++) if(!S.d[j][i]) S.dir[j][i]=defDir(i,j); }
+
+/* ============================================================ geometry helpers */
+// vertex (i,j) -> paper coords (i,j), paper spans 0..n in both axes
+const cellTris=(i,j)=>{                // returns [T0,T1] as vertex triples
+  const a=[i,j],b=[i+1,j],c=[i+1,j+1],d=[i,j+1];
+  return S.dir[j][i]===0 ? [[a,b,c],[a,c,d]] : [[a,b,d],[b,c,d]];
+};
+const fid=(i,j,t)=>(j*S.n+i)*2+t;
+
+function creaseList(){                 // every creased edge as {p1,p2,val}
+  const out=[];
+  for(let j=0;j<=S.n;j++) for(let i=0;i<S.n;i++) if(S.h[j][i]) out.push({p1:[i,j],p2:[i+1,j],val:S.h[j][i]});
+  for(let j=0;j<S.n;j++) for(let i=0;i<=S.n;i++) if(S.v[j][i]) out.push({p1:[i,j],p2:[i,j+1],val:S.v[j][i]});
+  for(let j=0;j<S.n;j++) for(let i=0;i<S.n;i++) if(S.d[j][i]){
+    out.push(S.dir[j][i]===0 ? {p1:[i,j],p2:[i+1,j+1],val:S.d[j][i]}
+                             : {p1:[i+1,j],p2:[i,j+1],val:S.d[j][i]});
+  }
+  return out;
+}
+function creaseCount(){ let c=0; for(const e of creaseList()) c++; return c; }
+
+/* ---------- vertex analysis: Maekawa + Kawasaki ---------- */
+function analyse(){
+  const bad=[], n=S.n;
+  let interior=0, okCount=0;
+  for(let j=1;j<n;j++) for(let i=1;i<n;i++){
+    const rays=[];
+    const push=(dx,dy,val)=>{ if(val) rays.push({ang:Math.atan2(dy,dx),val}); };
+    push(1,0,S.h[j][i]);               // east  : h edge (i,j)-(i+1,j)
+    push(-1,0,S.h[j][i-1]);            // west
+    push(0,1,S.v[j][i]);               // south : v edge (i,j)-(i,j+1)
+    push(0,-1,S.v[j-1][i]);            // north
+    // four diagonals meeting this vertex, each from its own cell
+    const dcell=(ci,cj,dx,dy,want)=>{
+      if(ci<0||cj<0||ci>=n||cj>=n) return;
+      if(S.d[cj][ci] && S.dir[cj][ci]===want) push(dx,dy,S.d[cj][ci]);
+    };
+    dcell(i,j,1,1,0);                  // SE  "\" of cell (i,j)
+    dcell(i-1,j-1,-1,-1,0);            // NW  "\" of cell (i-1,j-1)
+    dcell(i-1,j,-1,1,1);               // SW  "/" of cell (i-1,j)
+    dcell(i,j-1,1,-1,1);               // NE  "/" of cell (i,j-1)
+    if(rays.length===0) continue;
+    interior++;
+    let m=0,vv=0; for(const r of rays){ if(r.val===1)m++; else vv++; }
+    const problems=[];
+    if(rays.length%2) problems.push('odd degree');
+    else if(Math.abs(m-vv)!==2) problems.push('Maekawa |M−V|='+Math.abs(m-vv));
+    rays.sort((a,b)=>a.ang-b.ang);
+    let alt=0;
+    if(rays.length%2===0){
+      for(let k=0;k<rays.length;k++){
+        let a=rays[(k+1)%rays.length].ang-rays[k].ang; if(a<0)a+=Math.PI*2;
+        alt+=(k%2?-1:1)*a;
+      }
+      if(Math.abs(alt)>1e-6) problems.push('Kawasaki off '+(Math.abs(alt)*180/Math.PI).toFixed(0)+'°');
+    }
+    if(problems.length) bad.push({i,j,why:problems.join(' · ')}); else okCount++;
+  }
+  return {bad,interior,okCount};
+}
+
+/* ============================================================ folding: position-based solver
+   The sheet is a triangle mesh. Every frame we project two kinds of constraint:
+   edge lengths (paper does not stretch) and hinge angles (each crease wants its
+   target fold angle, every uncreased interior edge wants to stay flat).
+   Whatever the solver cannot satisfy shows up as residual strain.                       */
+const SIM={built:0,seeded:0,n:0,P:null,edges:null,hinges:null,strain:0,seam:0,ratio:-1};
+const vidx=(i,j)=>j*(S.n+1)+i;
+
+function buildSim(){
+  const n=S.n, NV=(n+1)*(n+1);
+  const P=new Float64Array(NV*3);
+  for(let j=0;j<=n;j++) for(let i=0;i<=n;i++){
+    const k=vidx(i,j)*3; P[k]=i-n/2; P[k+1]=j-n/2; P[k+2]=0;
+  }
+  const edges=[], hinges=[];
+  const addEdge=(a,b)=>{ const dx=P[a*3]-P[b*3], dy=P[a*3+1]-P[b*3+1];
+    edges.push({a,b,rest:Math.hypot(dx,dy)}); };
+  for(let j=0;j<=n;j++) for(let i=0;i<n;i++) addEdge(vidx(i,j),vidx(i+1,j));
+  for(let j=0;j<n;j++) for(let i=0;i<=n;i++) addEdge(vidx(i,j),vidx(i,j+1));
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+    S.dir[j][i]===0 ? addEdge(vidx(i,j),vidx(i+1,j+1)) : addEdge(vidx(i+1,j),vidx(i,j+1));
+  }
+  // hinge = interior edge shared by two triangles; w1/w2 are the opposite corners
+  const addHinge=(p1,p2,w1,w2,val)=>{
+    // orient so that w1 sits on the positive side of p1->p2 (paper space)
+    const ex=P[p2*3]-P[p1*3], ey=P[p2*3+1]-P[p1*3+1];
+    const cz=ex*(P[w1*3+1]-P[p1*3+1])-ey*(P[w1*3]-P[p1*3]);
+    if(cz<0){ const t=w1; w1=w2; w2=t; }
+    hinges.push({p1,p2,w1,w2,val});
+  };
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+    const a=vidx(i,j), b=vidx(i+1,j), c=vidx(i+1,j+1), d=vidx(i,j+1);
+    if(S.dir[j][i]===0) addHinge(a,c,b,d,S.d[j][i]); else addHinge(b,d,a,c,S.d[j][i]);
+    if(j>0){                                        // horizontal edge a-b
+      const up=S.dir[j-1][i], upCell=[vidx(i,j-1),vidx(i+1,j-1)];
+      const wUp = up===0 ? upCell[0] : upCell[1];   // opposite corner in the cell above
+      const wDn = S.dir[j][i]===0 ? c : d;
+      addHinge(a,b,wUp,wDn,S.h[j][i]);
+    }
+    if(i>0){                                        // vertical edge a-d
+      const lf=S.dir[j][i-1];
+      const wLf = lf===0 ? vidx(i-1,j) : vidx(i-1,j+1);
+      const wRt = S.dir[j][i]===0 ? c : b;
+      addHinge(a,d,wLf,wRt,S.v[j][i]);
+    }
+  }
+  SIM.n=n; SIM.P=P; SIM.edges=edges; SIM.hinges=hinges; SIM.built=1; SIM.ratio=0; SIM.strain=0;
+}
+function foldAngle(P,p1,p2,w1,w2){
+  const ex=P[p2*3]-P[p1*3], ey=P[p2*3+1]-P[p1*3+1], ez=P[p2*3+2]-P[p1*3+2];
+  const eL=Math.hypot(ex,ey,ez)||1, ux=ex/eL, uy=ey/eL, uz=ez/eL;
+  const a1x=P[w1*3]-P[p1*3], a1y=P[w1*3+1]-P[p1*3+1], a1z=P[w1*3+2]-P[p1*3+2];
+  const a2x=P[w2*3]-P[p1*3], a2y=P[w2*3+1]-P[p1*3+1], a2z=P[w2*3+2]-P[p1*3+2];
+  // face normals, oriented so that a flat sheet gives n1 === n2
+  let n1x=uy*a1z-uz*a1y, n1y=uz*a1x-ux*a1z, n1z=ux*a1y-uy*a1x;
+  let n2x=a2y*uz-a2z*uy, n2y=a2z*ux-a2x*uz, n2z=a2x*uy-a2y*ux;
+  const l1=Math.hypot(n1x,n1y,n1z)||1, l2=Math.hypot(n2x,n2y,n2z)||1;
+  n1x/=l1;n1y/=l1;n1z/=l1; n2x/=l2;n2y/=l2;n2z/=l2;
+  const dot=Math.max(-1,Math.min(1,n1x*n2x+n1y*n2y+n1z*n2z));
+  const cx=n1y*n2z-n1z*n2y, cy=n1z*n2x-n1x*n2z, cz=n1x*n2y-n1y*n2x;
+  return Math.atan2(cx*ux+cy*uy+cz*uz, dot);   // 0 when flat, +/- when folded
+}
+function rotAbout(P,vi,p1,ux,uy,uz,ang){
+  const x=P[vi*3]-P[p1*3], y=P[vi*3+1]-P[p1*3+1], z=P[vi*3+2]-P[p1*3+2];
+  const c=Math.cos(ang), s=Math.sin(ang), d=ux*x+uy*y+uz*z;
+  const rx=x*c+(uy*z-uz*y)*s+ux*d*(1-c);
+  const ry=y*c+(uz*x-ux*z)*s+uy*d*(1-c);
+  const rz=z*c+(ux*y-uy*x)*s+uz*d*(1-c);
+  P[vi*3]=P[p1*3]+rx; P[vi*3+1]=P[p1*3+1]+ry; P[vi*3+2]=P[p1*3+2]+rz;
+}
+const FOLD_SIGN=1;
+
+/* ---- stage 1: unroll the face tree. Each face is rigid, so this is exact wherever the
+        pattern is consistent; where it is not, the faces disagree and we average them. ---- */
+function m4(){ return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; }
+function m4mul(A,B){ const C=new Array(16);
+  for(let r=0;r<4;r++) for(let c=0;c<4;c++){ let t=0;
+    for(let k=0;k<4;k++) t+=A[r*4+k]*B[k*4+c]; C[r*4+c]=t; } return C; }
+function m4ap(M,x,y){ return [M[0]*x+M[1]*y+M[3], M[4]*x+M[5]*y+M[7], M[8]*x+M[9]*y+M[11]]; }
+function hingeRot(x1,y1,x2,y2,ang){
+  let ux=x2-x1, uy=y2-y1; const L=Math.hypot(ux,uy)||1; ux/=L; uy/=L;
+  const c=Math.cos(ang), s=Math.sin(ang), t=1-c;
+  const R=[ t*ux*ux+c, t*ux*uy,   uy*s, 0,
+            t*ux*uy,   t*uy*uy+c,-ux*s, 0,
+            -uy*s,     ux*s,      c,    0, 0,0,0,1 ];
+  const T=m4();  T[3]= x1; T[7]= y1;
+  const Ti=m4(); Ti[3]=-x1; Ti[7]=-y1;
+  return m4mul(T,m4mul(R,Ti));
+}
+function faceTri(i,j,t){
+  const a=[i,j],b=[i+1,j],c=[i+1,j+1],d=[i,j+1];
+  return S.dir[j][i]===0 ? (t?[a,c,d]:[a,b,c]) : (t?[b,c,d]:[a,b,d]);
+}
+function treeInit(ratio){
+  const n=S.n, nf=n*n*2, rho=Math.PI*0.97*ratio;
+  const FI=(i,j,t)=>(j*n+i)*2+t;
+  const adj=Array.from({length:nf},()=>[]);
+  const link=(f0,f1,p1,p2,val)=>{ adj[f0].push({to:f1,p1,p2,val}); adj[f1].push({to:f0,p1,p2,val}); };
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+    const dir=S.dir[j][i], a=[i,j], b=[i+1,j], c=[i+1,j+1], d=[i,j+1];
+    link(FI(i,j,0),FI(i,j,1), dir===0?a:b, dir===0?c:d, S.d[j][i]);
+    if(j>0) link(FI(i,j-1,1), FI(i,j,0), a, b, S.h[j][i]);
+    if(i>0) link(FI(i-1,j, S.dir[j][i-1]===0?0:1), FI(i,j, dir===0?1:0), a, d, S.v[j][i]);
+  }
+  const cent=new Array(nf);
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++) for(let t=0;t<2;t++){
+    const tri=faceTri(i,j,t);
+    cent[FI(i,j,t)]=[(tri[0][0]+tri[1][0]+tri[2][0])/3,(tri[0][1]+tri[1][1]+tri[2][1])/3];
+  }
+  const M=new Array(nf).fill(null);
+  const root=FI(n>>1,n>>1,0); M[root]=m4();
+  const q=[root];
+  while(q.length){
+    const f=q.shift();
+    for(const e of adj[f]){
+      if(M[e.to]) continue;
+      // which side of the directed crease does the child lie on? that sets the sense of the fold
+      const cz=(e.p2[0]-e.p1[0])*(cent[e.to][1]-e.p1[1])-(e.p2[1]-e.p1[1])*(cent[e.to][0]-e.p1[0]);
+      const side=cz<0?-1:1;
+      const ang = (e.val===1 ? FOLD_SIGN*rho : e.val===2 ? -FOLD_SIGN*rho : 0)*side;
+      M[e.to]=m4mul(M[f], hingeRot(e.p1[0],e.p1[1],e.p2[0],e.p2[1], ang));
+      q.push(e.to);
+    }
+  }
+  const NV=(n+1)*(n+1), acc=new Float64Array(NV*3), cnt=new Float64Array(NV);
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++) for(let t=0;t<2;t++){
+    const Mf=M[FI(i,j,t)]; if(!Mf) continue;
+    for(const v of faceTri(i,j,t)){
+      const w=m4ap(Mf,v[0],v[1]), k=vidx(v[0],v[1]);
+      acc[k*3]+=w[0]; acc[k*3+1]+=w[1]; acc[k*3+2]+=w[2]; cnt[k]++;
+    }
+  }
+  const P=SIM.P;
+  for(let k=0;k<NV;k++) if(cnt[k]){
+    P[k*3]=acc[k*3]/cnt[k]; P[k*3+1]=acc[k*3+1]/cnt[k]; P[k*3+2]=acc[k*3+2]/cnt[k];
+  }
+  // how far apart are the faces' opinions of a shared vertex? that is the closure error
+  let seam=0;
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++) for(let t=0;t<2;t++){
+    const Mf=M[FI(i,j,t)]; if(!Mf) continue;
+    for(const v of faceTri(i,j,t)){
+      const w=m4ap(Mf,v[0],v[1]), k=vidx(v[0],v[1])*3;
+      seam=Math.max(seam, Math.hypot(w[0]-P[k],w[1]-P[k+1],w[2]-P[k+2]));
+    }
+  }
+  SIM.seam=seam/n;
+  let cx=0,cy=0,cz=0;
+  for(let k=0;k<NV;k++){ cx+=P[k*3]; cy+=P[k*3+1]; cz+=P[k*3+2]; }
+  cx/=NV; cy/=NV; cz/=NV;
+  for(let k=0;k<NV;k++){ P[k*3]-=cx; P[k*3+1]-=cy; P[k*3+2]-=cz; }
+}
+
+/* ---- stage 2: polish. Paper does not stretch, so we project every edge back to its
+        rest length. Where the uniform-angle unroll tore the sheet, this pulls it shut;
+        what it cannot pull shut is left over as strain. ---- */
+function relax(ratio,iters){
+  if(!SIM.built||SIM.n!==S.n) buildSim();
+  if(Math.abs(ratio-SIM.ratio)>1e-9 || SIM.seeded!==1){ SIM.ratio=ratio; treeInit(ratio); SIM.seeded=1; }
+  const P=SIM.P, E=SIM.edges;
+  for(let it=0;it<iters;it++){
+    for(let pass=0;pass<4;pass++){
+      const rev=pass&1;
+      for(let m=0;m<E.length;m++){
+        const e=E[rev? E.length-1-m : m], a=e.a*3, b=e.b*3;
+        const dx=P[b]-P[a], dy=P[b+1]-P[a+1], dz=P[b+2]-P[a+2];
+        const L=Math.hypot(dx,dy,dz); if(L<1e-9) continue;
+        const f=0.5*(L-e.rest)/L;
+        P[a]+=dx*f; P[a+1]+=dy*f; P[a+2]+=dz*f;
+        P[b]-=dx*f; P[b+1]-=dy*f; P[b+2]-=dz*f;
+      }
+    }
+  }
+  let worst=0;
+  for(const e of E){
+    const a=e.a*3,b=e.b*3;
+    const L=Math.hypot(P[b]-P[a],P[b+1]-P[a+1],P[b+2]-P[a+2]);
+    worst=Math.max(worst,Math.abs(L-e.rest)/e.rest);
+  }
+  SIM.strain=worst;
+  return SIM;
+}
+function resetSim(){ SIM.built=0; SIM.seeded=0; SIM.ratio=-1; SIM.zoom=0; }
+
+/* ============================================================ rendering */
+function fit(){
+  DPR=Math.min(window.devicePixelRatio||1,2);
+  const r=cv.getBoundingClientRect();
+  W=Math.max(1,Math.round(r.width)); H=Math.max(1,Math.round(r.height));
+  cv.width=W*DPR; cv.height=H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+function viewBox(){
+  const pad=Math.min(W,H)*0.09, side=Math.min(W,H)-pad*2;
+  return {x:(W-side)/2, y:(H-side)/2, s:side/S.n};
+}
+function toScreen(p){ const b=viewBox(); return [b.x+p[0]*b.s, b.y+p[1]*b.s]; }
+
+function drawFlat(){
+  const b=viewBox(), P=PAPERS[S.paper];
+  ctx.clearRect(0,0,W,H);
+  // sheet
+  ctx.save();
+  ctx.shadowColor='rgba(0,0,0,.55)'; ctx.shadowBlur=28; ctx.shadowOffsetY=10;
+  ctx.fillStyle=P.front; ctx.fillRect(b.x,b.y,b.s*S.n,b.s*S.n);
+  ctx.restore();
+  // grid
+  ctx.lineWidth=1; ctx.strokeStyle='rgba(60,45,30,.14)';
+  ctx.beginPath();
+  for(let k=1;k<S.n;k++){
+    ctx.moveTo(b.x+k*b.s,b.y); ctx.lineTo(b.x+k*b.s,b.y+b.s*S.n);
+    ctx.moveTo(b.x,b.y+k*b.s); ctx.lineTo(b.x+b.s*S.n,b.y+k*b.s);
+  }
+  ctx.stroke();
+  // available diagonals, very faint
+  ctx.strokeStyle='rgba(60,45,30,.08)'; ctx.beginPath();
+  for(let j=0;j<S.n;j++) for(let i=0;i<S.n;i++){
+    if(S.d[j][i]) continue;
+    const p=S.dir[j][i]===0?[[i,j],[i+1,j+1]]:[[i+1,j],[i,j+1]];
+    const A=toScreen(p[0]), B=toScreen(p[1]);
+    ctx.moveTo(A[0],A[1]); ctx.lineTo(B[0],B[1]);
+  }
+  ctx.stroke();
+  // border
+  ctx.lineWidth=2.4; ctx.strokeStyle='rgba(50,36,22,.65)';
+  ctx.strokeRect(b.x,b.y,b.s*S.n,b.s*S.n);
+  // creases
+  const cs=creaseList();
+  ctx.lineCap='round';
+  for(const pass of [0,1]){
+    for(const e of cs){
+      const A=toScreen(e.p1), B=toScreen(e.p2);
+      ctx.beginPath(); ctx.moveTo(A[0],A[1]); ctx.lineTo(B[0],B[1]);
+      if(pass===0){ ctx.lineWidth=6.5; ctx.strokeStyle=(e.val===1?'rgba(239,83,80,.16)':'rgba(79,136,255,.16)'); }
+      else { ctx.lineWidth=2.6; ctx.strokeStyle=e.val===1?'#d8382f':'#2f6ae0';
+             ctx.setLineDash(e.val===2?[7,5]:[]); }
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  // vertex badges
+  const A=analyse();
+  for(const v of A.bad){
+    const p=toScreen([v.i,v.j]);
+    ctx.beginPath(); ctx.arc(p[0],p[1],6.5,0,7); ctx.fillStyle='rgba(239,83,80,.22)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(p[0],p[1],3.1,0,7); ctx.fillStyle='#ef5350'; ctx.fill();
+  }
+  if(hover){
+    const Aa=toScreen(hover.p1), Bb=toScreen(hover.p2);
+    ctx.lineWidth=3.2; ctx.strokeStyle='rgba(232,184,75,.75)';
+    ctx.beginPath(); ctx.moveTo(Aa[0],Aa[1]); ctx.lineTo(Bb[0],Bb[1]); ctx.stroke();
+  }
+}
+
+function drawFold(){
+  const P=PAPERS[S.paper];
+  relax(S.fold/100, S.anim?22:40);
+  const V=SIM.P;
+  ctx.clearRect(0,0,W,H);
+  const g=ctx.createRadialGradient(W/2,H*0.6,10,W/2,H*0.6,Math.min(W,H)*0.62);
+  g.addColorStop(0,'rgba(232,184,75,.12)'); g.addColorStop(1,'transparent');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+
+  const get=k=>[V[k*3],V[k*3+1],V[k*3+2]];
+  let rad=0.001;
+  for(let k=0;k<(S.n+1)*(S.n+1);k++){ const r=rot3c(get(k));
+    rad=Math.max(rad,Math.abs(r[0]),Math.abs(r[1])); }
+  const want=Math.min(W,H)*0.40;
+  SIM.zoom = SIM.zoom? SIM.zoom*0.82+(want/rad)*0.18 : want/rad;
+  const scale=SIM.zoom, cx=W/2, cy=H/2;
+  const pr=p=>{ const r=rot3c(p); return [cx+r[0]*scale, cy+r[1]*scale, r[2]]; };
+
+  const faces=[];
+  for(let j=0;j<S.n;j++) for(let i=0;i<S.n;i++){
+    const a=vidx(i,j), b=vidx(i+1,j), c=vidx(i+1,j+1), d=vidx(i,j+1);
+    const t=S.dir[j][i]===0 ? [[a,b,c],[a,c,d]] : [[a,b,d],[b,c,d]];
+    for(const tri of t){
+      const w=tri.map(get), q=w.map(pr);
+      faces.push({q,w,depth:(q[0][2]+q[1][2]+q[2][2])/3});
+    }
+  }
+  faces.sort((x,y)=>x.depth-y.depth);
+  const L=[0.46,-0.42,0.78];
+  for(const f of faces){
+    const [p0,p1,p2]=f.w;
+    const ux=p1[0]-p0[0],uy=p1[1]-p0[1],uz=p1[2]-p0[2];
+    const vx=p2[0]-p0[0],vy=p2[1]-p0[1],vz=p2[2]-p0[2];
+    let nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+    const nl=Math.hypot(nx,ny,nz)||1; nx/=nl;ny/=nl;nz/=nl;
+    const w=(f.q[1][0]-f.q[0][0])*(f.q[2][1]-f.q[0][1])-(f.q[1][1]-f.q[0][1])*(f.q[2][0]-f.q[0][0]);
+    const front=w>0;
+    const lam=Math.abs(nx*L[0]+ny*L[1]+nz*L[2]);
+    ctx.fillStyle=shade(front?P.front:P.back, 0.30+0.80*lam*lam+0.16*lam);
+    ctx.beginPath(); ctx.moveTo(f.q[0][0],f.q[0][1]);
+    ctx.lineTo(f.q[1][0],f.q[1][1]); ctx.lineTo(f.q[2][0],f.q[2][1]); ctx.closePath(); ctx.fill();
+  }
+  // creases drawn on top, in paper order
+  ctx.lineCap='round';
+  for(const h of SIM.hinges){
+    if(!h.val) continue;
+    const A=pr(get(h.p1)), B=pr(get(h.p2));
+    ctx.lineWidth=1.9; ctx.strokeStyle=h.val===1?'rgba(150,32,27,.68)':'rgba(28,62,150,.68)';
+    ctx.beginPath(); ctx.moveTo(A[0],A[1]); ctx.lineTo(B[0],B[1]); ctx.stroke();
+  }
+  // sheet outline
+  ctx.lineWidth=1.2; ctx.strokeStyle='rgba(0,0,0,.28)';
+  const border=[];
+  for(let i=0;i<S.n;i++) border.push([vidx(i,0),vidx(i+1,0)],[vidx(i,S.n),vidx(i+1,S.n)],
+                                      [vidx(0,i),vidx(0,i+1)],[vidx(S.n,i),vidx(S.n,i+1)]);
+  ctx.beginPath();
+  for(const [u,v] of border){ const A=pr(get(u)), B=pr(get(v));
+    ctx.moveTo(A[0],A[1]); ctx.lineTo(B[0],B[1]); }
+  ctx.stroke();
+}
+function rot3c(p){
+  const cy=Math.cos(S.yaw), sy=Math.sin(S.yaw), cp=Math.cos(S.pitch), sp=Math.sin(S.pitch);
+  const x=p[0], y=p[1], z=p[2];
+  const x1=x*cy - y*sy, y1=x*sy + y*cy;
+  return [x1, y1*cp - z*sp, y1*sp + z*cp];
+}
+function shade(hex,k){
+  const n=parseInt(hex.slice(1),16);
+  const r=Math.min(255,Math.round(((n>>16)&255)*k));
+  const g=Math.min(255,Math.round(((n>>8)&255)*k));
+  const b=Math.min(255,Math.round((n&255)*k));
+  return 'rgb('+r+','+g+','+b+')';
+}
+function draw(){ if(S.view==='flat') drawFlat(); else drawFold(); }
+
+/* ============================================================ hit testing */
+let hover=null;
+function pt(ev){
+  const r=cv.getBoundingClientRect(), b=viewBox();
+  return [ (ev.clientX-r.left-b.x)/b.s, (ev.clientY-r.top-b.y)/b.s ];
+}
+function segDist(p,a,b){
+  const vx=b[0]-a[0], vy=b[1]-a[1], wx=p[0]-a[0], wy=p[1]-a[1];
+  const L=vx*vx+vy*vy; let t=L? (wx*vx+wy*vy)/L : 0; t=Math.max(0,Math.min(1,t));
+  return Math.hypot(wx-t*vx, wy-t*vy);
+}
+function pick(p){
+  const n=S.n;
+  if(p[0]<-0.4||p[1]<-0.4||p[0]>n+0.4||p[1]>n+0.4) return null;
+  const ci=Math.max(0,Math.min(n-1,Math.floor(p[0]))), cj=Math.max(0,Math.min(n-1,Math.floor(p[1])));
+  const cand=[];
+  for(let dj=0;dj<=1;dj++){ const j=cj+dj;
+    if(j>=0&&j<=n) for(let di=-1;di<=1;di++){ const i=ci+di;
+      if(i>=0&&i<n) cand.push({kind:'h',i,j,p1:[i,j],p2:[i+1,j]}); } }
+  for(let di=0;di<=1;di++){ const i=ci+di;
+    if(i>=0&&i<=n) for(let dj=-1;dj<=1;dj++){ const j=cj+dj;
+      if(j>=0&&j<n) cand.push({kind:'v',i,j,p1:[i,j],p2:[i,j+1]}); } }
+  cand.push({kind:'d',i:ci,j:cj,dir:0,p1:[ci,cj],p2:[ci+1,cj+1]});
+  cand.push({kind:'d',i:ci,j:cj,dir:1,p1:[ci+1,cj],p2:[ci,cj+1]});
+  let best=null,bd=0.19;
+  for(const c of cand){ const d=segDist(p,c.p1,c.p2); if(d<bd){ bd=d; best=c; } }
+  return best;
+}
+function paint(hit){
+  if(!hit) return false;
+  const t=S.tool;
+  if(hit.kind==='h'){ if(S.h[hit.j][hit.i]===t) return false; S.h[hit.j][hit.i]=t; }
+  else if(hit.kind==='v'){ if(S.v[hit.j][hit.i]===t) return false; S.v[hit.j][hit.i]=t; }
+  else {
+    if(S.dir[hit.j][hit.i]!==hit.dir){ if(t===0) return false; S.dir[hit.j][hit.i]=hit.dir; S.d[hit.j][hit.i]=t; }
+    else { if(S.d[hit.j][hit.i]===t) return false; S.d[hit.j][hit.i]=t; }
+    if(t===0) S.dir[hit.j][hit.i]=defDir(hit.i,hit.j);
+  }
+  return true;
+}
+
+/* ============================================================ presets */
+const PRESETS={
+  pleat:{name:'Accordion', note:'Every other column folds the other way: the simplest flat-foldable sheet there is.',
+    build(n){ for(let i=1;i<n;i++){ const v=(i%2)?1:2; for(let j=0;j<n;j++) S.v[j][i]=v; } }},
+  diag:{name:'Diagonal pleat', note:'The same pleat turned 45°, running along cell diagonals.',
+    build(n){ for(let j=0;j<n;j++) for(let i=0;i<n;i++){ const k=i+j;
+      if(k%2===1 && k>0 && k<2*n-1){ S.dir[j][i]=1; S.d[j][i]=(((k-1)/2)%2)?2:1; } } }},
+  yoshi:{name:'Yoshimura', note:'The diamond bellows: six creases at every vertex, two mountains and four valleys.',
+    build(n){ for(let j=1;j<n;j++) for(let i=0;i<n;i++) S.h[j][i]=1;
+      for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+        S.dir[j][i]=((j%2)? (i%2?0:1) : (i%2?1:0)); S.d[j][i]=2; } }},
+  bellows:{name:'Bellows', note:'Yoshimura stood on end — the same vertices, a different collapse.',
+    build(n){ for(let j=0;j<n;j++) for(let i=1;i<n;i++) S.v[j][i]=1;
+      for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+        S.dir[j][i]=((i%2)? (j%2?0:1) : (j%2?1:0)); S.d[j][i]=2; } }},
+  chevron:{name:'Chevron', note:'Diagonal pleats that meet in the middle — one half of the sheet mirrors the other.',
+    build(n){ const c=n/2;
+      for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+        const left=i<c;
+        const k=left? (i+j) : ((n-1-i)+j);
+        if(k%2===1 && k>0 && k<2*n-1){ S.dir[j][i]=left?1:0; S.d[j][i]=(((k-1)/2)%2)?2:1; }
+      } }},
+  hypar:{name:'Hypar', note:'Concentric squares plus both diagonals. The checker fires here on purpose — the hypar twists, it never presses flat.',
+    build(n){ const c=n/2;
+      for(let r=1;r<c;r++){ const v=(r%2)?1:2;
+        for(let i=c-r;i<c+r;i++){ S.h[c-r][i]=v; S.h[c+r][i]=v; }
+        for(let j=c-r;j<c+r;j++){ S.v[j][c-r]=v; S.v[j][c+r]=v; } }
+      for(let k=0;k<n;k++){
+        if(k<n){ S.dir[k][k]=0; S.d[k][k]=1; }
+        const i2=n-1-k; if(i2>=0&&i2<n){ S.dir[k][i2]=1; S.d[k][i2]=1; } } }}
+};
+function applyPreset(key){
+  alloc(S.n); resetDirs();
+  PRESETS[key].build(S.n);
+  setFold(0); resetSim(); refresh();
+  $('presetNote').textContent=PRESETS[key].note;
+  toast(PRESETS[key].name+' loaded');
+}
+
+/* ============================================================ UI wiring */
+const $=id=>document.getElementById(id);
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('on');
+  clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('on'),1800); }
+
+function refresh(structural){
+  if(structural!==false) resetSim();
+  const A=analyse();
+  $('cCount').textContent=creaseCount();
+  $('cVerts').innerHTML='Vertices <b>'+A.interior+'</b>';
+  const cf=$('cFlat');
+  if(A.interior===0){ cf.className='chip'; cf.textContent='No interior vertices yet'; }
+  else if(A.bad.length===0){ cf.className='chip good'; cf.innerHTML='Flat-foldable at every vertex'; }
+  else { cf.className='chip bad'; cf.innerHTML='<b>'+A.bad.length+'</b> vertices fail'; }
+  if(S.view==='fold') $('cSeam').innerHTML=closureHTML();
+  else { $('cSeam').className='chip'; $('cSeam').innerHTML='Strain <b>—</b>'; }
+
+  const box=$('analysis');
+  if(A.bad.length===0){
+    box.innerHTML='<div class="ok">'+(A.interior? A.interior+' interior vertices, all satisfying both theorems — this sheet can press flat.'
+      : 'Draw some creases to start checking vertices.')+'</div>';
+  } else {
+    box.innerHTML='<div class="vlist">'+A.bad.slice(0,40).map(v=>
+      '<div class="vrow" data-i="'+v.i+'" data-j="'+v.j+'">('+v.i+','+v.j+')<span>'+v.why+'</span></div>').join('')+'</div>';
+    box.querySelectorAll('.vrow').forEach(r=>r.onclick=()=>{
+      flash=[+r.dataset.i,+r.dataset.j]; setTimeout(()=>{flash=null;draw();},1200); draw();
+    });
+  }
+  save();
+  draw();
+}
+let flash=null;
+
+function closureHTML(){
+  const pct=SIM.strain*100;
+  const el=$('cSeam');
+  if(el) el.className='chip '+(pct<1?'good':pct<4?'':'bad');
+  return 'Strain <b>'+pct.toFixed(1)+'%</b>';
+}
+function setFold(v){ S.fold=v; $('fold').value=v; $('foldval').textContent=Math.round(v)+'%'; }
+
+$('tools').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b)return;
+  S.tool=+b.dataset.tool; [...$('tools').children].forEach(x=>x.classList.toggle('on',x===b)); });
+$('views').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b)return; setView(b.dataset.view); });
+function setView(v){ S.view=v;
+  [...$('views').children].forEach(x=>x.classList.toggle('on',x.dataset.view===v));
+  if(v==='fold'&&S.fold===0) setFold(55);
+  refresh(false);
+  if(v==='fold') settle(); else { S.anim=false; $('animBtn').textContent='Animate'; }
+}
+let settleRaf=0, settleLeft=0;
+function settle(frames){
+  settleLeft=Math.max(settleLeft, frames||30);
+  if(settleRaf) return;
+  const step=()=>{
+    if(S.view!=='fold'||S.anim||settleLeft<=0){ settleRaf=0; settleLeft=0; return; }
+    settleLeft--; drawFold();
+    $('cSeam').innerHTML=closureHTML();
+    settleRaf=requestAnimationFrame(step);
+  };
+  settleRaf=requestAnimationFrame(step);
+}
+$('fold').addEventListener('input',e=>{ setFold(+e.target.value);
+  if(S.view!=='fold') setView('fold'); else { refresh(false); settle(); } });
+$('grid').addEventListener('input',e=>{ $('gridv').textContent=e.target.value; });
+$('grid').addEventListener('change',e=>{ S.n=+e.target.value; alloc(S.n); setFold(0); refresh(); });
+$('diag').addEventListener('change',e=>{ S.dirMode=e.target.value; resetDirs(); refresh(); });
+$('paper').addEventListener('change',e=>{ S.paper=e.target.value;
+  document.documentElement.style.setProperty('--paper',PAPERS[S.paper].front); refresh(); });
+$('clearBtn').onclick=()=>{ alloc(S.n); setFold(0); refresh(); toast('Sheet cleared'); };
+$('invertBtn').onclick=()=>{ const sw=a=>{ for(const row of a) for(let i=0;i<row.length;i++)
+    row[i]=row[i]===1?2:row[i]===2?1:0; };
+  sw(S.h); sw(S.v); sw(S.d); refresh(); toast('Mountains and valleys swapped'); };
+$('animBtn').onclick=()=>toggleAnim();
+function toggleAnim(){
+  S.anim=!S.anim; $('animBtn').textContent=S.anim?'Stop':'Animate';
+  if(S.anim){ if(S.view!=='fold') setView('fold'); loop(); }
+}
+let raf=0;
+function loop(){
+  if(!S.anim){ cancelAnimationFrame(raf); raf=0; return; }
+  let v=S.fold+S.animDir*0.9;
+  if(v>=100){ v=100; S.animDir=-1; } if(v<=0){ v=0; S.animDir=1; }
+  setFold(v); drawFold();
+  $('cSeam').innerHTML=closureHTML();
+  raf=requestAnimationFrame(loop);
+}
+
+/* ---------- pointer ---------- */
+let painting=false, orbit=null, lastHit=null;
+cv.addEventListener('pointerdown',e=>{
+  cv.setPointerCapture(e.pointerId);
+  if(S.view==='fold'){ orbit={x:e.clientX,y:e.clientY,yaw:S.yaw,pitch:S.pitch}; return; }
+  painting=true; const h=pick(pt(e)); if(paint(h)) refresh(); lastHit=h;
+});
+cv.addEventListener('pointermove',e=>{
+  if(orbit){
+    S.yaw=orbit.yaw+(e.clientX-orbit.x)*0.0085;
+    S.pitch=Math.max(0.08,Math.min(1.55,orbit.pitch+(e.clientY-orbit.y)*0.006));
+    drawFold(); return;
+  }
+  if(S.view!=='flat') return;
+  const h=pick(pt(e));
+  if(painting){ if(paint(h)) refresh(); }
+  else {
+    const same=h&&hover&&h.kind===hover.kind&&h.i===hover.i&&h.j===hover.j&&h.dir===hover.dir;
+    if(!same){ hover=h; draw(); }
+  }
+});
+const end=()=>{ painting=false; orbit=null; };
+cv.addEventListener('pointerup',end); cv.addEventListener('pointercancel',end);
+cv.addEventListener('pointerleave',()=>{ if(hover){hover=null;draw();} });
+
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT') return;
+  const k=e.key.toLowerCase();
+  if(k==='1'||k==='2'||k==='3'){ const t=k==='3'?0:+k;
+    S.tool=t; [...$('tools').children].forEach(x=>x.classList.toggle('on',+x.dataset.tool===t)); }
+  else if(k==='f'){ setView(S.view==='flat'?'fold':'flat'); }
+  else if(k===' '){ e.preventDefault(); toggleAnim(); }
+});
+
+/* ============================================================ export / persistence */
+function dl(blob,name){
+  const u=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=u; a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),2500);
+}
+function svgString(){
+  const n=S.n, u=48, pad=24, size=n*u+pad*2;
+  const L=[];
+  L.push('<?xml version="1.0" encoding="UTF-8"?>');
+  L.push('<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'">');
+  L.push('<rect width="'+size+'" height="'+size+'" fill="#ffffff"/>');
+  L.push('<rect x="'+pad+'" y="'+pad+'" width="'+(n*u)+'" height="'+(n*u)+'" fill="none" stroke="#111" stroke-width="2"/>');
+  L.push('<g stroke-linecap="round">');
+  for(const e of creaseList()){
+    const x1=pad+e.p1[0]*u, y1=pad+e.p1[1]*u, x2=pad+e.p2[0]*u, y2=pad+e.p2[1]*u;
+    const col=e.val===1?'#e23b32':'#2f6ae0';
+    const dash=e.val===2?' stroke-dasharray="9 6"':'';
+    L.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+col+'" stroke-width="2.2"'+dash+'/>');
+  }
+  L.push('</g>');
+  L.push('<text x="'+pad+'" y="'+(size-7)+'" font-family="system-ui,sans-serif" font-size="11" fill="#777">'+
+    'Crease · '+n+'×'+n+' grid · mountain red, valley blue dashed</text>');
+  L.push('</svg>');
+  return L.join('\n');
+}
+$('svgBtn').onclick=()=>{
+  if(creaseCount()===0){ toast('Nothing to export yet — draw or load a pattern'); return; }
+  dl(new Blob([svgString()],{type:'image/svg+xml'}),'crease-pattern-'+S.n+'x'+S.n+'.svg');
+  toast('SVG exported');
+};
+$('pngBtn').onclick=()=>{
+  draw();
+  cv.toBlob(b=>{ if(!b||b.size===0){ toast('PNG export failed'); return; }
+    dl(b,'crease-'+S.view+'-'+Date.now()+'.png'); toast('PNG exported ('+Math.round(b.size/1024)+' KB)'); },'image/png');
+};
+$('jsonBtn').onclick=()=>{
+  const data={format:'crease-studio/1',n:S.n,paper:S.paper,
+    h:S.h.map(r=>[...r]),v:S.v.map(r=>[...r]),d:S.d.map(r=>[...r]),dir:S.dir.map(r=>[...r]),
+    fold:S.fold, analysis:(()=>{const a=analyse();return {interior:a.interior,failing:a.bad.length};})()};
+  dl(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}),'crease-pattern.json');
+  toast('JSON exported');
+};
+/* compact share encoding: base64 of [n, dirMode, paper, 2-bit crease stream, dir bits] */
+function encode(){
+  const vals=[];
+  for(let j=0;j<=S.n;j++) for(let i=0;i<S.n;i++) vals.push(S.h[j][i]);
+  for(let j=0;j<S.n;j++) for(let i=0;i<=S.n;i++) vals.push(S.v[j][i]);
+  for(let j=0;j<S.n;j++) for(let i=0;i<S.n;i++) vals.push(S.d[j][i]);
+  for(let j=0;j<S.n;j++) for(let i=0;i<S.n;i++) vals.push(S.dir[j][i]);
+  const bytes=[S.n, ['alt','fwd','back'].indexOf(S.dirMode), Object.keys(PAPERS).indexOf(S.paper)];
+  for(let k=0;k<vals.length;k+=4){
+    bytes.push((vals[k]||0)|((vals[k+1]||0)<<2)|((vals[k+2]||0)<<4)|((vals[k+3]||0)<<6));
+  }
+  let s=''; for(const b of bytes) s+=String.fromCharCode(b);
+  return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function decode(str){
+  try{
+    const s=atob(str.replace(/-/g,'+').replace(/_/g,'/'));
+    const b=[...s].map(c=>c.charCodeAt(0));
+    const n=b[0]; if(!(n>=4&&n<=16)) return false;
+    S.n=n; S.dirMode=['alt','fwd','back'][b[1]]||'alt'; S.paper=Object.keys(PAPERS)[b[2]]||'kami';
+    alloc(n);
+    const total=(n+1)*n + n*(n+1) + n*n + n*n;
+    const vals=[];
+    for(let k=3;k<b.length;k++){ const by=b[k];
+      vals.push(by&3,(by>>2)&3,(by>>4)&3,(by>>6)&3); }
+    if(vals.length<total) return false;
+    let p=0;
+    for(let j=0;j<=n;j++) for(let i=0;i<n;i++) S.h[j][i]=vals[p++]&3;
+    for(let j=0;j<n;j++) for(let i=0;i<=n;i++) S.v[j][i]=vals[p++]&3;
+    for(let j=0;j<n;j++) for(let i=0;i<n;i++) S.d[j][i]=vals[p++]&3;
+    for(let j=0;j<n;j++) for(let i=0;i<n;i++) S.dir[j][i]=vals[p++]&1;
+    return true;
+  }catch(err){ return false; }
+}
+$('shareBtn').onclick=async()=>{
+  const url=location.origin+location.pathname+'#p='+encode();
+  history.replaceState(null,'','#p='+encode());
+  try{ await navigator.clipboard.writeText(url); toast('Share link copied'); }
+  catch(e){ toast('Link is in the address bar'); }
+};
+
+const LS='crease_studio_v1', LSS='crease_saves_v1';
+function save(){ try{ localStorage.setItem(LS,JSON.stringify({code:encode(),fold:S.fold,view:S.view})); }catch(e){} }
+function load(){
+  try{
+    const raw=localStorage.getItem(LS); if(!raw) return false;
+    const o=JSON.parse(raw); if(!o.code||!decode(o.code)) return false;
+    setFold(o.fold||0); return true;
+  }catch(e){ return false; }
+}
+function savesList(){ try{ return JSON.parse(localStorage.getItem(LSS)||'[]'); }catch(e){ return []; } }
+function renderSaves(){
+  const box=$('saves'), arr=savesList();
+  box.innerHTML=arr.length? arr.map((s,k)=>
+    '<div class="saverow"><b>'+s.name.replace(/[<>&]/g,'')+'</b>'+
+    '<button data-k="'+k+'" data-a="load">open</button>'+
+    '<button data-k="'+k+'" data-a="del">×</button></div>').join('')
+    : '<div class="mini">No saved sheets yet.</div>';
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    const arr=savesList(), k=+b.dataset.k;
+    if(b.dataset.a==='load'){ if(decode(arr[k].code)){ syncControls(); setFold(0); refresh(); toast('Opened “'+arr[k].name+'”'); } }
+    else { arr.splice(k,1); localStorage.setItem(LSS,JSON.stringify(arr)); renderSaves(); }
+  });
+}
+$('saveBtn').onclick=()=>{
+  const name=($('saveName').value||'').trim()||('Sheet '+(savesList().length+1));
+  const arr=savesList(); arr.unshift({name,code:encode(),at:Date.now()});
+  localStorage.setItem(LSS,JSON.stringify(arr.slice(0,12)));
+  $('saveName').value=''; renderSaves(); toast('Saved “'+name+'”');
+};
+function syncControls(){
+  $('grid').value=S.n; $('gridv').textContent=S.n; $('diag').value=S.dirMode; $('paper').value=S.paper;
+}
+
+/* ---------- preset buttons with little thumbnails ---------- */
+const THUMBS={
+  pleat:'<path d="M4 4h28v28H4z" fill="none" stroke="#6b625a"/><path d="M11 4v28M25 4v28" stroke="#ef5350"/><path d="M18 4v28" stroke="#4f88ff"/>',
+  diag:'<path d="M4 4h28v28H4z" fill="none" stroke="#6b625a"/><path d="M4 18L18 4M11 32L32 11" stroke="#ef5350"/><path d="M4 32L32 4M18 32L32 18" stroke="#4f88ff"/>',
+  yoshi:'<path d="M4 4h28v28H4z" fill="none" stroke="#6b625a"/><path d="M4 13h28M4 23h28" stroke="#ef5350"/><path d="M4 13l9 10 10-10 9 10" stroke="#4f88ff" fill="none"/><path d="M4 23l9 9 10-9 9 9" stroke="#4f88ff" fill="none"/>',
+  bellows:'<path d="M4 4h28v28H4z" fill="none" stroke="#6b625a"/><path d="M13 4v28M23 4v28" stroke="#ef5350"/><path d="M13 4l10 9-10 10 10 9" stroke="#4f88ff" fill="none"/>',
+  chevron:'<path d="M4 4h28v28H4z" fill="none" stroke="#6b625a"/><path d="M4 11l14 14 14-14" stroke="#ef5350" fill="none"/><path d="M4 21l14 14 14-14" stroke="#ef5350" fill="none"/><path d="M4 16l14 14 14-14" stroke="#4f88ff" fill="none"/><path d="M4 6l14 14L32 6" stroke="#4f88ff" fill="none"/>',
+  hypar:'<path d="M4 4h28v28H4z" fill="none" stroke="#6b625a"/><path d="M9 9h18v18H9z" fill="none" stroke="#ef5350"/><path d="M14 14h8v8h-8z" fill="none" stroke="#4f88ff"/><path d="M4 4l28 28M32 4L4 32" stroke="#ef5350"/>'
+};
+$('presets').innerHTML=Object.keys(PRESETS).map(k=>
+  '<button class="pbtn" data-k="'+k+'"><svg viewBox="0 0 36 36" fill="none" stroke-width="1.6">'+
+  (THUMBS[k]||'')+'</svg>'+PRESETS[k].name+'</button>').join('');
+$('presets').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) applyPreset(b.dataset.k); });
+
+/* ============================================================ boot */
+function boot(){
+  alloc(S.n);
+  let loaded=false;
+  if(location.hash.startsWith('#p=')) loaded=decode(location.hash.slice(3));
+  if(!loaded) loaded=load();
+  if(!loaded){ PRESETS.yoshi.build(S.n); }
+  syncControls(); fit(); refresh(); renderSaves();
+}
+addEventListener('resize',()=>{ fit(); draw(); });
+boot();
+})();
+</script>
+</body>
+</html>
