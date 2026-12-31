@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Steering Forces — UI Spotlight Day 203 · Drop 1</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#05070e;color:#e8eefb;overflow:hidden;
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .back-link{position:fixed;left:14px;top:14px;z-index:10;display:inline-flex;align-items:center;gap:6px;
+    padding:8px 14px;border-radius:999px;text-decoration:none;color:#dbe6f7;font-size:12.5px;
+    background:rgba(14,18,30,.72);border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:.18s}
+  .back-link:hover{border-color:#38bdf8;color:#38bdf8}
+  .hero{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9;text-align:center;pointer-events:none}
+  .hero h1{margin:0;font-size:14px;letter-spacing:.2em;text-transform:uppercase;color:#38bdf8;font-weight:600}
+  .hero p{margin:3px 0 0;font-size:11.5px;color:rgba(232,238,251,.55)}
+  .panel{position:fixed;right:14px;top:14px;z-index:10;width:216px;padding:13px;border-radius:14px;
+    background:rgba(12,16,26,.78);border:1px solid rgba(255,255,255,.12);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 20px 50px rgba(0,0,0,.45)}
+  .panel h2{margin:0 0 10px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:rgba(232,238,251,.5);font-weight:600}
+  .r{display:flex;align-items:center;gap:8px;margin:8px 0}
+  .r label{flex:0 0 76px;font-size:11px;color:rgba(232,238,251,.62)}
+  .r output{flex:0 0 36px;text-align:right;font-size:11px;color:#38bdf8;font-variant-numeric:tabular-nums}
+  input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:3px;border-radius:3px;background:rgba(255,255,255,.16)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#38bdf8;cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;background:#38bdf8;cursor:pointer}
+  .tog{display:flex;gap:6px;margin-top:10px}
+  .tog button{flex:1;padding:7px 4px;font:inherit;font-size:11px;color:#dbe6f7;cursor:pointer;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:9px;transition:.16s}
+  .tog button.on{background:rgba(56,189,248,.2);border-color:rgba(56,189,248,.55);color:#9fe0ff}
+  footer{position:fixed;left:0;right:0;bottom:0;z-index:9;padding:9px 14px;text-align:center;
+    font-size:11px;color:rgba(232,238,251,.38);pointer-events:none}
+  footer a{color:rgba(232,238,251,.6);pointer-events:auto}
+  @media (max-width:760px){ .panel{right:8px;left:8px;top:auto;bottom:40px;width:auto}
+    .hero{top:56px} .r label{flex-basis:70px} }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<div class="hero"><h1>Steering forces, drawn</h1><p>arrive · wander · flock — move your pointer, the left column follows</p></div>
+<canvas id="c"></canvas>
+<div class="panel">
+  <h2>Parameters</h2>
+  <div class="r"><label>Max speed</label><input type="range" id="ms" min="40" max="320" value="170"><output id="msV">170</output></div>
+  <div class="r"><label>Max force</label><input type="range" id="mf" min="20" max="400" value="180"><output id="mfV">180</output></div>
+  <div class="r"><label>Wander jitter</label><input type="range" id="wj" min="5" max="100" value="42"><output id="wjV">42</output></div>
+  <div class="r"><label>Separation</label><input type="range" id="sp" min="0" max="300" value="150"><output id="spV">150</output></div>
+  <div class="tog">
+    <button id="vec" class="on">Show forces</button>
+    <button id="trl">Trails</button>
+  </div>
+</div>
+<footer>Inspired by <a href="https://steerkit.thibaut-lefrancois.com/" target="_blank" rel="noopener">Steerkit — Thibaut Lefrançois</a> · UI Spotlight Day 203 · Drop #1</footer>
+<script>
+(function(){
+'use strict';
+var c=document.getElementById('c'), x=c.getContext('2d');
+var W=0,H=0,DPR=Math.min(2,window.devicePixelRatio||1);
+var P={ms:170,mf:180,wj:42,sep:150,vec:true,trail:false};
+var pointer={x:0,y:0,has:false};
+
+/* ---- tiny vector helpers (plain objects, no allocation-heavy class) ---- */
+function lim(v,m){ var l=Math.hypot(v.x,v.y); if(l>m&&l>0){ v.x=v.x/l*m; v.y=v.y/l*m; } return v; }
+function setMag(v,m){ var l=Math.hypot(v.x,v.y)||1; return {x:v.x/l*m, y:v.y/l*m}; }
+
+/* ---- zones: each one demonstrates a different behaviour ---- */
+var zones=[
+  {k:'arrive', t:'Arrive', d:'desired velocity scaled inside the slowing radius', n:3},
+  {k:'wander', t:'Wander', d:'a target jittering on a circle projected ahead', n:5},
+  {k:'flock',  t:'Flock',  d:'separation + alignment + cohesion, summed', n:42}
+];
+function layout(){
+  var vert = W<760;
+  for(var i=0;i<zones.length;i++){
+    var z=zones[i];
+    if(vert){ z.x=0; z.y=H/3*i; z.w=W; z.h=H/3; }
+    else { z.x=W/3*i; z.y=0; z.w=W/3; z.h=H; }
+  }
+}
+function spawn(){
+  for(var i=0;i<zones.length;i++){
+    var z=zones[i]; z.a=[];
+    for(var j=0;j<z.n;j++){
+      z.a.push({x:z.x+Math.random()*z.w, y:z.y+Math.random()*z.h,
+        vx:(Math.random()-.5)*80, vy:(Math.random()-.5)*80, wa:Math.random()*6.283,
+        hue:z.k==='flock'?(190+Math.random()*60):(z.k==='arrive'?196:44)});
+    }
+  }
+}
+function resize(){
+  W=innerWidth; H=innerHeight;
+  c.width=Math.round(W*DPR); c.height=Math.round(H*DPR);
+  x.setTransform(DPR,0,0,DPR,0,0);
+  layout(); spawn();
+  pointer.x=W*0.16; pointer.y=H*0.5;
+}
+addEventListener('resize',resize);
+addEventListener('pointermove',function(e){ pointer.x=e.clientX; pointer.y=e.clientY; pointer.has=true; });
+
+function wrap(a,z){
+  if(a.x<z.x-20) a.x=z.x+z.w+20; if(a.x>z.x+z.w+20) a.x=z.x-20;
+  if(a.y<z.y-20) a.y=z.y+z.h+20; if(a.y>z.y+z.h+20) a.y=z.y-20;
+}
+function target(z){
+  /* zone 0 chases the pointer when it is inside; otherwise it orbits */
+  if(z.k!=='arrive') return null;
+  var inside = pointer.x>=z.x && pointer.x<=z.x+z.w && pointer.y>=z.y && pointer.y<=z.y+z.h;
+  if(pointer.has && inside) return {x:pointer.x, y:pointer.y};
+  var t=performance.now()/1400;
+  return {x:z.x+z.w/2+Math.cos(t)*z.w*.26, y:z.y+z.h/2+Math.sin(t*1.3)*z.h*.22};
+}
+function step(dt){
+  for(var i=0;i<zones.length;i++){
+    var z=zones[i], tgt=target(z), j, a;
+    for(j=0;j<z.a.length;j++){
+      a=z.a[j];
+      var steer={x:0,y:0}, desired=null;
+      if(z.k==='arrive'){
+        var dx=tgt.x-a.x, dy=tgt.y-a.y, dist=Math.hypot(dx,dy), slow=130;
+        var sp=dist<slow ? P.ms*(dist/slow) : P.ms;
+        desired=setMag({x:dx,y:dy},sp);
+        steer.x=desired.x-a.vx; steer.y=desired.y-a.vy;
+      } else if(z.k==='wander'){
+        a.wa += (Math.random()-.5)*P.wj*dt*2;
+        var ahead=setMag({x:a.vx||1,y:a.vy||0},70);
+        var cx=a.x+ahead.x, cy=a.y+ahead.y, rr=42;
+        a.tx=cx+Math.cos(a.wa)*rr; a.ty=cy+Math.sin(a.wa)*rr; a.cx=cx; a.cy=cy; a.rr=rr;
+        desired=setMag({x:a.tx-a.x,y:a.ty-a.y},P.ms*.8);
+        steer.x=desired.x-a.vx; steer.y=desired.y-a.vy;
+        /* soft containment so wanderers stay in their panel */
+        var m=46;
+        if(a.x<z.x+m) steer.x+=P.mf; if(a.x>z.x+z.w-m) steer.x-=P.mf;
+        if(a.y<z.y+m) steer.y+=P.mf; if(a.y>z.y+z.h-m) steer.y-=P.mf;
+      } else {
+        var sepx=0,sepy=0,alx=0,aly=0,cox=0,coy=0,ns=0,na=0;
+        for(var k=0;k<z.a.length;k++){
+          if(k===j) continue;
+          var b=z.a[k], ddx=a.x-b.x, ddy=a.y-b.y, d2=ddx*ddx+ddy*ddy;
+          if(d2<2500&&d2>0){ var d=Math.sqrt(d2); sepx+=ddx/d/d*600; sepy+=ddy/d/d*600; ns++; }
+          if(d2<16000){ alx+=b.vx; aly+=b.vy; cox+=b.x; coy+=b.y; na++; }
+        }
+        if(ns){ var s=setMag({x:sepx,y:sepy},P.ms); steer.x+=(s.x-a.vx)*(P.sep/150); steer.y+=(s.y-a.vy)*(P.sep/150); }
+        if(na){
+          var al=setMag({x:alx/na,y:aly/na},P.ms);
+          steer.x+=(al.x-a.vx)*.6; steer.y+=(al.y-a.vy)*.6;
+          var co=setMag({x:cox/na-a.x,y:coy/na-a.y},P.ms);
+          steer.x+=(co.x-a.vx)*.35; steer.y+=(co.y-a.vy)*.35;
+        }
+        var mm=60;
+        if(a.x<z.x+mm) steer.x+=P.mf*1.4; if(a.x>z.x+z.w-mm) steer.x-=P.mf*1.4;
+        if(a.y<z.y+mm) steer.y+=P.mf*1.4; if(a.y>z.y+z.h-mm) steer.y-=P.mf*1.4;
+      }
+      lim(steer,P.mf);
+      a.sx=steer.x; a.sy=steer.y; a.dx=desired?desired.x:0; a.dy=desired?desired.y:0;
+      a.vx+=steer.x*dt; a.vy+=steer.y*dt;
+      var v={x:a.vx,y:a.vy}; lim(v,P.ms); a.vx=v.x; a.vy=v.y;
+      a.x+=a.vx*dt; a.y+=a.vy*dt;
+      if(z.k==='flock') wrap(a,z);
+      a.tgt=tgt;
+    }
+  }
+}
+function arrow(px,py,vx,vy,col,scale){
+  var l=Math.hypot(vx,vy); if(l<2) return;
+  var ex=px+vx*scale, ey=py+vy*scale, ang=Math.atan2(ey-py,ex-px);
+  x.strokeStyle=col; x.fillStyle=col; x.lineWidth=1.4;
+  x.beginPath(); x.moveTo(px,py); x.lineTo(ex,ey); x.stroke();
+  x.beginPath(); x.moveTo(ex,ey);
+  x.lineTo(ex-Math.cos(ang-.4)*7, ey-Math.sin(ang-.4)*7);
+  x.lineTo(ex-Math.cos(ang+.4)*7, ey-Math.sin(ang+.4)*7);
+  x.closePath(); x.fill();
+}
+function draw(){
+  if(P.trail){ x.fillStyle='rgba(5,7,14,.16)'; x.fillRect(0,0,W,H); }
+  else x.clearRect(0,0,W,H);
+  var i,j,z,a;
+  for(i=0;i<zones.length;i++){
+    z=zones[i];
+    x.strokeStyle='rgba(255,255,255,.06)'; x.lineWidth=1;
+    x.strokeRect(z.x+.5,z.y+.5,z.w-1,z.h-1);
+    /* labels hug the bottom on desktop (panel lives top-right) and the top when stacked */
+    var ly = W<760 ? z.y+22 : z.y+z.h-50;
+    x.fillStyle='rgba(56,189,248,.85)'; x.font='600 11px system-ui';
+    x.fillText(z.t.toUpperCase(), z.x+16, ly);
+    x.fillStyle='rgba(232,238,251,.4)'; x.font='11px system-ui';
+    x.fillText(z.d, z.x+16, ly+18);
+    if(z.k==='arrive'&&z.a[0]&&z.a[0].tgt){
+      var t=z.a[0].tgt;
+      x.strokeStyle='rgba(255,255,255,.3)'; x.lineWidth=1;
+      x.beginPath(); x.arc(t.x,t.y,8,0,6.2832); x.stroke();
+      x.beginPath(); x.arc(t.x,t.y,130,0,6.2832);
+      x.setLineDash([3,6]); x.strokeStyle='rgba(56,189,248,.22)'; x.stroke(); x.setLineDash([]);
+    }
+    for(j=0;j<z.a.length;j++){
+      a=z.a[j];
+      if(P.vec&&z.k==='wander'&&a.cx!==undefined){
+        x.strokeStyle='rgba(255,255,255,.14)'; x.lineWidth=1;
+        x.beginPath(); x.arc(a.cx,a.cy,a.rr,0,6.2832); x.stroke();
+        x.fillStyle='rgba(251,191,36,.9)'; x.beginPath(); x.arc(a.tx,a.ty,2.6,0,6.2832); x.fill();
+      }
+      if(P.vec){
+        if(a.dx||a.dy) arrow(a.x,a.y,a.dx,a.dy,'rgba(56,189,248,.5)',.22);
+        arrow(a.x,a.y,a.sx,a.sy,'rgba(251,113,133,.8)',.12);
+        arrow(a.x,a.y,a.vx,a.vy,'rgba(255,255,255,.75)',.22);
+      }
+      var ang=Math.atan2(a.vy,a.vx), sz=z.k==='flock'?5:8;
+      x.save(); x.translate(a.x,a.y); x.rotate(ang);
+      x.fillStyle='hsl('+a.hue+',90%,'+(z.k==='flock'?66:72)+'%)';
+      x.beginPath(); x.moveTo(sz,0); x.lineTo(-sz*.7,sz*.6); x.lineTo(-sz*.35,0); x.lineTo(-sz*.7,-sz*.6);
+      x.closePath(); x.fill(); x.restore();
+    }
+  }
+}
+var last=0;
+function frame(ts){
+  requestAnimationFrame(frame);
+  if(!last) last=ts;
+  var dt=Math.min(.04,(ts-last)/1000); last=ts;
+  if(document.hidden) return;
+  step(dt); draw();
+}
+function bind(id,key,div,fmt){
+  var el=document.getElementById(id), out=document.getElementById(id+'V');
+  el.addEventListener('input',function(){ P[key]=+el.value/(div||1); out.textContent=fmt?fmt(+el.value):el.value; });
+}
+bind('ms','ms'); bind('mf','mf'); bind('wj','wj'); bind('sp','sep');
+document.getElementById('vec').addEventListener('click',function(){ P.vec=!P.vec; this.classList.toggle('on',P.vec); });
+document.getElementById('trl').addEventListener('click',function(){ P.trail=!P.trail; this.classList.toggle('on',P.trail); });
+resize(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

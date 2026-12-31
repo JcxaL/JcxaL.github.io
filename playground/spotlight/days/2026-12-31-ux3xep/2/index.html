@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Drag-to-Dock Grid — UI Spotlight Day 203 · Drop 2</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#05080c;color:#e6f5ec;overflow:hidden;
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .back-link{position:fixed;left:14px;top:14px;z-index:40;display:inline-flex;align-items:center;gap:6px;
+    padding:8px 14px;border-radius:999px;text-decoration:none;color:#d6f3e4;font-size:12.5px;
+    background:rgba(10,18,14,.74);border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:.18s}
+  .back-link:hover{border-color:#34d399;color:#34d399}
+  header{position:fixed;left:0;right:0;top:0;z-index:30;display:flex;align-items:center;justify-content:center;
+    gap:14px;padding:16px 14px 10px;pointer-events:none}
+  header h1{margin:0;font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:#34d399;font-weight:600}
+  header p{margin:0;font-size:11.5px;color:rgba(230,245,236,.5)}
+  #tools{position:fixed;right:14px;top:14px;z-index:40;display:flex;gap:6px}
+  #tools button{padding:7px 12px;font:inherit;font-size:11.5px;color:#d6f3e4;cursor:pointer;
+    background:rgba(10,18,14,.74);border:1px solid rgba(255,255,255,.14);border-radius:999px;
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:.16s}
+  #tools button:hover{border-color:#34d399;color:#34d399}
+
+  #root{position:fixed;inset:64px 14px 46px;border:1px solid rgba(255,255,255,.1);border-radius:14px;
+    overflow:hidden;background:rgba(255,255,255,.015);touch-action:none}
+  .node{position:absolute}
+  .split>.gutter{position:absolute;z-index:5;background:transparent}
+  .split.row>.gutter{top:0;bottom:0;width:10px;margin-left:-5px;cursor:col-resize}
+  .split.col>.gutter{left:0;right:0;height:10px;margin-top:-5px;cursor:row-resize}
+  .split>.gutter::after{content:"";position:absolute;inset:0;margin:auto;background:rgba(255,255,255,.09);
+    transition:background .15s}
+  .split.row>.gutter::after{width:1px}
+  .split.col>.gutter::after{height:1px}
+  .split>.gutter:hover::after{background:#34d399}
+
+  .group{position:absolute;display:flex;flex-direction:column;padding:5px}
+  .gi{flex:1;display:flex;flex-direction:column;min-height:0;border-radius:11px;overflow:hidden;
+    background:rgba(13,20,17,.86);border:1px solid rgba(255,255,255,.1);
+    box-shadow:0 14px 34px rgba(0,0,0,.34)}
+  .tabs{display:flex;gap:3px;padding:5px 5px 0;background:rgba(255,255,255,.03);
+    border-bottom:1px solid rgba(255,255,255,.07);overflow:hidden}
+  .tab{display:flex;align-items:center;gap:6px;padding:6px 11px;font-size:11.5px;border-radius:8px 8px 0 0;
+    cursor:grab;color:rgba(230,245,236,.56);user-select:none;-webkit-user-select:none;white-space:nowrap;
+    border:1px solid transparent;border-bottom:0;transition:background .15s,color .15s}
+  .tab .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+  .tab:hover{color:#e6f5ec;background:rgba(255,255,255,.05)}
+  .tab.on{background:rgba(13,20,17,.98);color:#e6f5ec;border-color:rgba(255,255,255,.1)}
+  .tab.dragging{opacity:.4}
+  .body{flex:1;min-height:0;padding:14px;overflow:auto;font-size:12.5px;color:rgba(230,245,236,.72)}
+  .body h3{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#34d399}
+  .body code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:#9ff3cd}
+  .spark{display:flex;align-items:flex-end;gap:3px;height:52px;margin-top:10px}
+  .spark i{flex:1;background:linear-gradient(180deg,#34d399,rgba(52,211,153,.18));border-radius:2px}
+
+  #ghost{position:fixed;z-index:60;pointer-events:none;padding:6px 12px;font-size:11.5px;border-radius:9px;
+    background:rgba(52,211,153,.92);color:#04150e;font-weight:600;opacity:0;transform:translate(-50%,-50%) scale(.9);
+    transition:opacity .12s}
+  #ghost.on{opacity:1}
+  #overlay{position:absolute;z-index:50;pointer-events:none;border-radius:10px;opacity:0;
+    background:rgba(52,211,153,.17);border:1.5px solid #34d399;
+    transition:all .14s cubic-bezier(.22,1,.36,1)}
+  #overlay.on{opacity:1}
+  .zones{position:absolute;inset:0;z-index:45;pointer-events:none;opacity:0;transition:opacity .16s}
+  .zones.on{opacity:1}
+  .zones i{position:absolute;border:1px dashed rgba(52,211,153,.4);border-radius:8px}
+  footer{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:9px 14px;text-align:center;
+    font-size:11px;color:rgba(230,245,236,.38);pointer-events:none}
+  footer a{color:rgba(230,245,236,.6);pointer-events:auto}
+  @media (max-width:760px){ header{flex-direction:column;gap:2px;padding-top:54px} #root{top:112px}
+    #tools{top:auto;bottom:34px;right:10px;left:10px;justify-content:center} }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<header><h1>Drag-to-dock grid</h1><p>drag a tab over a panel — the edge you hover becomes the split</p></header>
+<div id="tools">
+  <button id="save">Copy layout JSON</button>
+  <button id="reset">Reset</button>
+</div>
+<div id="root">
+  <div id="overlay"></div>
+  <div class="zones" id="zones"><i></i><i></i><i></i><i></i><i></i></div>
+</div>
+<div id="ghost"></div>
+<footer>Inspired by <a href="https://github.com/dockview/dockview" target="_blank" rel="noopener">dockview/dockview</a> · UI Spotlight Day 203 · Drop #2</footer>
+<script>
+(function(){
+'use strict';
+var root=document.getElementById('root'), overlay=document.getElementById('overlay'),
+    ghost=document.getElementById('ghost'), zones=document.getElementById('zones');
+
+var PANELS={
+  explorer:{t:'Explorer', c:'#34d399', h:'src / components', b:'<p><code>Dock.js</code> · <code>Group.js</code> · <code>Splitview.js</code></p><p>Panels live in a binary tree of splits. Each leaf is a <em>group</em> that can hold several tabs.</p>'},
+  preview: {t:'Preview',  c:'#38bdf8', h:'live preview', b:'<p>Drop a tab on the middle of a group to add it as a tab. Drop it near an edge and that group is split in two.</p><div class="spark" id="sp1"></div>'},
+  console: {t:'Console',  c:'#fbbf24', h:'output', b:'<p><code>layout saved — 4 groups, depth 3</code><br><code>drop resolved: split right · ratio 0.5</code><br><code>gutter drag: ratio 0.38</code></p>'},
+  notes:   {t:'Notes',    c:'#f87171', h:'why it matters', b:'<p>The pattern IDEs taught everyone: a drop target is not a list position but a <em>direction</em>. Five zones per group — four edges plus the centre — turn one gesture into a whole layout language.</p>'},
+  data:    {t:'Data',     c:'#a78bfa', h:'series', b:'<p>Every panel keeps its scroll and state while the grid around it is rebuilt.</p><div class="spark" id="sp2"></div>'}
+};
+var DEFAULT={type:'split',dir:'row',ratio:.3,
+  a:{type:'leaf',tabs:['explorer'],active:0},
+  b:{type:'split',dir:'col',ratio:.62,
+     a:{type:'leaf',tabs:['preview','data'],active:0},
+     b:{type:'leaf',tabs:['console','notes'],active:0}}};
+var tree=JSON.parse(JSON.stringify(DEFAULT));
+
+/* ---------- render ---------- */
+function el(cls){ var d=document.createElement('div'); d.className=cls; return d; }
+function render(){
+  Array.prototype.slice.call(root.children).forEach(function(n){
+    if(n!==overlay&&n!==zones) n.remove();
+  });
+  walk(tree, {x:0,y:0,w:root.clientWidth,h:root.clientHeight}, null, 'root');
+}
+function walk(node, r, parent, side){
+  node._r=r; node._p=parent; node._side=side;
+  if(node.type==='leaf'){ drawGroup(node,r); return; }
+  var isRow=node.dir==='row';
+  var ra={x:r.x,y:r.y,w:isRow?r.w*node.ratio:r.w,h:isRow?r.h:r.h*node.ratio};
+  var rb=isRow?{x:r.x+ra.w,y:r.y,w:r.w-ra.w,h:r.h}:{x:r.x,y:r.y+ra.h,w:r.w,h:r.h-ra.h};
+  walk(node.a,ra,node,'a'); walk(node.b,rb,node,'b');
+  var holder=el('node split '+(isRow?'row':'col'));
+  holder.style.cssText='left:'+r.x+'px;top:'+r.y+'px;width:'+r.w+'px;height:'+r.h+'px;pointer-events:none';
+  var g=el('gutter'); g.style.pointerEvents='auto';
+  if(isRow){ g.style.left=ra.w+'px'; } else { g.style.top=ra.h+'px'; }
+  g.addEventListener('pointerdown',function(ev){ startGutter(ev,node,r,isRow); });
+  holder.appendChild(g); root.appendChild(holder);
+}
+function drawGroup(node,r){
+  var g=el('node group');
+  g.style.cssText='left:'+r.x+'px;top:'+r.y+'px;width:'+r.w+'px;height:'+r.h+'px';
+  var inner=el('gi'), tabs=el('tabs'), body=el('body');
+  node.tabs.forEach(function(id,i){
+    var p=PANELS[id], t=el('tab'+(i===node.active?' on':''));
+    t.innerHTML='<span class="dot" style="background:'+p.c+'"></span>'+p.t;
+    t.addEventListener('pointerdown',function(ev){ startDrag(ev,node,i,t); });
+    tabs.appendChild(t);
+  });
+  var cur=PANELS[node.tabs[node.active]]||PANELS[node.tabs[0]];
+  body.innerHTML=cur?('<h3>'+cur.h+'</h3>'+cur.b)
+    :'<h3>empty group</h3><p>Drop a tab here to fill it.</p>';
+  inner.appendChild(tabs); inner.appendChild(body); g.appendChild(inner); root.appendChild(g);
+  node._el=g;
+  body.querySelectorAll('.spark').forEach(function(s){
+    var h='',i; for(i=0;i<22;i++) h+='<i style="height:'+(14+Math.round(Math.abs(Math.sin(i*1.7))*76))+'%"></i>';
+    s.innerHTML=h;
+  });
+}
+
+/* ---------- gutter resize ---------- */
+function startGutter(ev,node,r,isRow){
+  ev.preventDefault();
+  var move=function(e){
+    var b=root.getBoundingClientRect();
+    var v=isRow ? (e.clientX-b.left-r.x)/r.w : (e.clientY-b.top-r.y)/r.h;
+    node.ratio=Math.max(.12,Math.min(.88,v));
+    render();
+  };
+  var up=function(){ window.removeEventListener('pointermove',move); window.removeEventListener('pointerup',up); };
+  window.addEventListener('pointermove',move); window.addEventListener('pointerup',up);
+}
+
+/* ---------- drag to dock ---------- */
+var drag=null;
+function leaves(node,out){
+  out=out||[];
+  if(node.type==='leaf') out.push(node); else { leaves(node.a,out); leaves(node.b,out); }
+  return out;
+}
+function startDrag(ev,node,index,tabEl){
+  ev.preventDefault();
+  if(node.active!==index){ node.active=index; render(); }   /* focus it, then drag the same gesture */
+  drag={from:node,index:index,id:node.tabs[index]};
+  ghost.textContent=PANELS[drag.id].t; ghost.classList.add('on');
+  moveGhost(ev); zones.classList.add('on');
+  window.addEventListener('pointermove',onMove);
+  window.addEventListener('pointerup',onUp);
+}
+function moveGhost(ev){ ghost.style.left=ev.clientX+'px'; ghost.style.top=ev.clientY+'px'; }
+function target(ev){
+  var b=root.getBoundingClientRect(), mx=ev.clientX-b.left, my=ev.clientY-b.top;
+  if(mx<0||my<0||mx>b.width||my>b.height) return null;
+  /* root edge docking: outer 7% of the whole grid */
+  var edge=Math.min(b.width,b.height)*.07;
+  if(mx<edge) return {node:null,zone:'left'};
+  if(mx>b.width-edge) return {node:null,zone:'right'};
+  if(my<edge) return {node:null,zone:'top'};
+  if(my>b.height-edge) return {node:null,zone:'bottom'};
+  var ls=leaves(tree), i, n, r;
+  for(i=0;i<ls.length;i++){
+    n=ls[i]; r=n._r;
+    if(mx>=r.x&&mx<=r.x+r.w&&my>=r.y&&my<=r.y+r.h){
+      var fx=(mx-r.x)/r.w, fy=(my-r.y)/r.h, z='center';
+      var d=Math.min(fx,1-fx,fy,1-fy);
+      if(d<.26){
+        if(d===fx) z='left'; else if(d===1-fx) z='right'; else if(d===fy) z='top'; else z='bottom';
+      }
+      return {node:n,zone:z};
+    }
+  }
+  return null;
+}
+function showOverlay(t){
+  if(!t){ overlay.classList.remove('on'); return; }
+  var r = t.node ? t.node._r : {x:0,y:0,w:root.clientWidth,h:root.clientHeight};
+  var o={x:r.x+4,y:r.y+4,w:r.w-8,h:r.h-8};
+  if(t.zone==='left') o.w=r.w/2-8;
+  else if(t.zone==='right'){ o.x=r.x+r.w/2+4; o.w=r.w/2-8; }
+  else if(t.zone==='top') o.h=r.h/2-8;
+  else if(t.zone==='bottom'){ o.y=r.y+r.h/2+4; o.h=r.h/2-8; }
+  overlay.style.left=o.x+'px'; overlay.style.top=o.y+'px';
+  overlay.style.width=o.w+'px'; overlay.style.height=o.h+'px';
+  overlay.classList.add('on');
+}
+function onMove(ev){ moveGhost(ev); showOverlay(target(ev)); }
+function onUp(ev){
+  window.removeEventListener('pointermove',onMove);
+  window.removeEventListener('pointerup',onUp);
+  ghost.classList.remove('on'); overlay.classList.remove('on'); zones.classList.remove('on');
+  var t=target(ev), d=drag; drag=null;
+  if(!t||!d) return;
+  if(t.node===d.from && t.zone==='center') return;
+  drop(d,t); render();
+}
+function relink(n,parent,side){
+  n._p=parent||null; n._side=side||'root';
+  if(n.type==='split'){ relink(n.a,n,'a'); relink(n.b,n,'b'); }
+}
+function replace(node,withNode){
+  if(!node._p){ tree=withNode; return; }
+  node._p[node._side]=withNode;
+}
+function removeTab(d){
+  d.from.tabs.splice(d.index,1);
+  if(d.from.active>=d.from.tabs.length) d.from.active=d.from.tabs.length-1;
+  if(d.from.tabs.length===0){
+    var p=d.from._p;
+    if(!p){ tree={type:'leaf',tabs:[],active:0}; return; }
+    var sib = p.a===d.from ? p.b : p.a;
+    if(!p._p) tree=sib; else p._p[p._side]=sib;
+  }
+}
+function drop(d,t){
+  var id=d.id;
+  /* dragging a group's only tab onto itself changes nothing */
+  if(t.node===d.from && d.from.tabs.length===1) return;
+  removeTab(d);
+  relink(tree,null,'root');   /* promotions above can orphan stale parent links */
+  if(!t.node){ /* dock against the whole grid */
+    var rootLeaf={type:'leaf',tabs:[id],active:0};
+    var dir=(t.zone==='left'||t.zone==='right')?'row':'col';
+    var first=(t.zone==='left'||t.zone==='top');
+    tree = {type:'split',dir:dir,ratio:first?.3:.7, a:first?rootLeaf:tree, b:first?tree:rootLeaf};
+    return;
+  }
+  var host=t.node;
+  if(t.zone==='center'){
+    host.tabs.push(id); host.active=host.tabs.length-1; return;
+  }
+  var leaf={type:'leaf',tabs:[id],active:0};
+  var dir2=(t.zone==='left'||t.zone==='right')?'row':'col';
+  var firstSide=(t.zone==='left'||t.zone==='top');
+  var copy={type:'leaf',tabs:host.tabs.slice(),active:host.active};
+  var split={type:'split',dir:dir2,ratio:.5, a:firstSide?leaf:copy, b:firstSide?copy:leaf};
+  replace(host,split);
+}
+
+/* ---------- tools ---------- */
+function clean(n){
+  if(n.type==='leaf') return {type:'leaf',tabs:n.tabs.slice(),active:n.active};
+  return {type:'split',dir:n.dir,ratio:+n.ratio.toFixed(3),a:clean(n.a),b:clean(n.b)};
+}
+document.getElementById('save').addEventListener('click',function(){
+  var txt=JSON.stringify(clean(tree),null,2), btn=this;
+  var ok=function(){ btn.textContent='Copied ✓'; setTimeout(function(){ btn.textContent='Copy layout JSON'; },1400); };
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok,ok);
+  else ok();
+});
+document.getElementById('reset').addEventListener('click',function(){
+  tree=JSON.parse(JSON.stringify(DEFAULT)); render();
+});
+addEventListener('resize',render);
+/* dashed hint zones on the root edges while dragging */
+(function(){
+  var k=zones.children, e=7;
+  k[0].style.cssText='left:0;top:0;bottom:0;width:'+e+'%';
+  k[1].style.cssText='right:0;top:0;bottom:0;width:'+e+'%';
+  k[2].style.cssText='left:0;right:0;top:0;height:'+e+'%';
+  k[3].style.cssText='left:0;right:0;bottom:0;height:'+e+'%';
+  k[4].style.display='none';
+})();
+render();
+})();
+</script>
+</body>
+</html>
