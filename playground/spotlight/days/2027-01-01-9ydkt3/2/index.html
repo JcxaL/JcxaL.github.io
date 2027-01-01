@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>The Layout Knows Which Way You Scrolled — UI Spotlight Day 204 · Drop 2</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#05070e;color:#e8eefb;overflow:hidden;
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .back-link{position:fixed;left:14px;top:14px;z-index:40;display:inline-flex;align-items:center;gap:6px;
+    padding:8px 14px;border-radius:999px;text-decoration:none;color:#dbe6f7;font-size:12.5px;
+    background:rgba(12,16,28,.78);border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:border-color .2s,color .2s}
+  .back-link:hover{border-color:#34d399;color:#34d399}
+  .panel{position:fixed;right:14px;top:14px;z-index:40;width:246px;padding:14px;border-radius:14px;
+    background:rgba(12,16,28,.76);border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);font-size:12px}
+  .panel h2{margin:0 0 9px;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:#93a3bd}
+  .panel p{margin:0 0 9px;color:#8fa0ba;font-size:11.5px;line-height:1.5}
+  .panel code{background:rgba(255,255,255,.08);padding:1px 4px;border-radius:4px;font-size:11px}
+  .state{display:flex;gap:6px;align-items:center;font-size:11.5px;color:#9fb0c9;margin-bottom:9px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#64748b;transition:background .2s}
+  .dot.up{background:#34d399}.dot.down{background:#fb7185}
+  .badge{font-size:10.5px;line-height:1.45;padding:7px 9px;border-radius:9px}
+  .badge.native{background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);color:#a7f3d0}
+  .badge.poly{background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.3);color:#fde68a}
+
+  /* ---------- the three panes, each its own scroll-state container ---------- */
+  .stage{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;height:100%;padding:70px 14px 14px}
+  @media (max-width:900px){ .stage{grid-template-columns:1fr;overflow-y:auto;height:auto;min-height:100%} }
+
+  .pane{position:relative;border-radius:16px;overflow:hidden;background:rgba(255,255,255,.035);
+    border:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;min-height:0}
+  .pane > header{position:relative;z-index:3;padding:11px 14px;font-size:11px;letter-spacing:.12em;
+    text-transform:uppercase;color:#93a3bd;border-bottom:1px solid rgba(255,255,255,.08);
+    background:rgba(8,11,20,.8)}
+  .feed{container-type:scroll-state;container-name:feed;
+    position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;scroll-behavior:auto;
+    padding:0;overscroll-behavior:contain}
+  @media (max-width:900px){ .feed{height:420px;flex:none} }
+  .feed .inner{padding:0 12px 120px}
+  .card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);border-radius:11px;
+    padding:11px 13px;margin:10px 0;font-size:12.5px;color:#c6d3e6}
+  .card small{display:block;color:#7c8ca6;font-size:11px;margin-top:3px}
+
+  /* sticky bar that collapses on the way down, returns on the way up */
+  /* the bar keeps a fixed box: only transforms and opacity change, so restyling
+     can never resize the scroll content and re-trigger its own query */
+  .bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:9px;
+    height:52px;padding:0 13px;margin:0 -12px;
+    background:linear-gradient(180deg,rgba(9,12,22,.97),rgba(9,12,22,.86));
+    border-bottom:1px solid rgba(255,255,255,.08)}
+  .bar b{font-size:14px;transform-origin:left center;
+    transition:scale .28s cubic-bezier(.22,1,.36,1),translate .28s cubic-bezier(.22,1,.36,1)}
+  .bar span{color:#7c8ca6;font-size:11.5px;white-space:nowrap;
+    transition:opacity .22s,translate .28s cubic-bezier(.22,1,.36,1)}
+  /* dock that drops away downwards, comes back upwards */
+  .dock{position:absolute;left:50%;bottom:14px;z-index:4;translate:-50% 0;display:flex;gap:6px;
+    padding:7px;border-radius:999px;background:rgba(12,16,28,.86);border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    transition:translate .34s cubic-bezier(.22,1,.36,1),opacity .28s}
+  .dock i{width:26px;height:26px;border-radius:50%;display:block;
+    background:linear-gradient(140deg,#34d399,#38bdf8)}
+  .dock i:nth-child(2){background:linear-gradient(140deg,#a78bfa,#f472b6)}
+  .dock i:nth-child(3){background:linear-gradient(140deg,#fbbf24,#fb7185)}
+  /* "jump up" pill, only while travelling up */
+  .jump{position:absolute;right:12px;top:58px;z-index:4;padding:6px 11px;border-radius:999px;
+    font-size:11.5px;color:#a7f3d0;background:rgba(16,40,32,.9);border:1px solid rgba(52,211,153,.4);
+    opacity:0;translate:0 -8px;transition:opacity .25s,translate .25s}
+
+  /* ---- the whole point: style by the direction of the most recent scroll ---- */
+  @container feed scroll-state(scrolled: block-end){
+    .bar b{scale:.84;translate:0 -1px}
+    .bar span{opacity:0;translate:0 -7px}
+    .dock{translate:-50% 130%;opacity:0}
+  }
+  @container feed scroll-state(scrolled: block-start){
+    .jump{opacity:1;translate:0 0}
+  }
+  /* JS fallback for engines without scroll-state queries */
+  .feed[data-dir="down"] .bar b{scale:.84;translate:0 -1px}
+  .feed[data-dir="down"] .bar span{opacity:0;translate:0 -7px}
+  .feed[data-dir="down"] .dock{translate:-50% 130%;opacity:0}
+  .feed[data-dir="up"] .jump{opacity:1;translate:0 0}
+
+  .hint{position:absolute;left:0;right:0;bottom:0;z-index:3;padding:9px 13px;font-size:11px;color:#6f7f98;
+    background:linear-gradient(0deg,rgba(5,7,14,.95),transparent);pointer-events:none;text-align:center}
+  footer{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:7px;text-align:center;font-size:11px;
+    color:#6f7f98;background:rgba(5,7,14,.82);backdrop-filter:blur(8px)}
+  footer a{color:#9ec7e8}
+  @media (max-width:900px){
+    .panel{position:static;width:auto;margin:60px 14px 0}
+    .stage{padding-top:14px}
+    footer{position:static;background:none}
+  }
+</style>
+</head>
+<body>
+<a href="../" class="back-link">← All 5 drops</a>
+<div class="panel">
+  <h2>scroll-state(scrolled)</h2>
+  <p>Each column is its own <code>container-type: scroll-state</code>. One query — <code>scrolled: block-end</code>
+  — tells the children that the reader is heading <em>down</em>; <code>block-start</code> means they turned
+  around. No scroll listener, no JS state.</p>
+  <div class="state"><span class="dot" id="d1"></span><span id="s1">column 1 · idle</span></div>
+  <div class="badge" id="badge">checking…</div>
+</div>
+
+<div class="stage" id="stage"></div>
+<footer>Inspired by <a href="https://developer.mozilla.org/en-US/docs/Web/CSS/@container" target="_blank" rel="noopener">MDN — <code>@container scroll-state()</code></a> · UI Spotlight Day 204 · Drop #2</footer>
+<script>
+(function(){
+  'use strict';
+  var supportsQuery = (function(){
+    try { return CSS.supports('container-type','scroll-state'); } catch(e){ return false; }
+  })();
+  var badge = document.getElementById('badge');
+  badge.className = 'badge ' + (supportsQuery ? 'native' : 'poly');
+  badge.textContent = supportsQuery
+    ? 'Native scroll-state queries — the panes restyle themselves in CSS.'
+    : 'No scroll-state queries here — a scroll listener sets data-dir as a stand-in.';
+
+  var TITLES = ['Inbox', 'Releases', 'Activity'];
+  var BODIES = [
+    ['Hold still and the header keeps its subtitle.', 'Scroll down: the bar thins, the dock drops away.',
+     'Scroll back up: both return, and a jump pill appears.'],
+    ['Every pane is a separate container.', 'They answer independently — scroll one, the others stay put.',
+     'The query reads the most recent direction, not the position.'],
+    ['scrolled: block-end = travelling toward the end.', 'scrolled: block-start = travelling back.',
+     'scrolled: none matches before the first scroll.']
+  ];
+  var stage = document.getElementById('stage');
+
+  TITLES.forEach(function(title, i){
+    var pane = document.createElement('section');
+    pane.className = 'pane';
+    var cards = '';
+    for (var k = 0; k < 16; k++){
+      cards += '<div class="card">' + BODIES[i][k % 3] +
+               '<small>item ' + (k + 1) + ' · column ' + (i + 1) + '</small></div>';
+    }
+    pane.innerHTML =
+      '<header>column ' + (i + 1) + '</header>' +
+      '<div class="feed" data-dir="none">' +
+        '<div class="jump">↑ back to top</div>' +
+        '<div class="inner">' +
+          '<div class="bar"><b>' + title + '</b><span>— subtitle that folds away</span></div>' +
+          cards +
+        '</div>' +
+        '<div class="dock"><i></i><i></i><i></i></div>' +
+      '</div>' +
+      '<div class="hint">scroll me</div>';
+    stage.appendChild(pane);
+  });
+
+  /* fallback + the live read-out in the panel */
+  var feeds = Array.prototype.slice.call(document.querySelectorAll('.feed'));
+  feeds.forEach(function(feed, i){
+    var last = feed.scrollTop, dir = 'none';
+    feed.addEventListener('scroll', function(){
+      var now = feed.scrollTop, d = now - last;
+      if (Math.abs(d) < 3) return;
+      dir = d > 0 ? 'down' : 'up';
+      last = now;
+      feed.dataset.dir = dir;
+      if (i === 0){
+        document.getElementById('d1').className = 'dot ' + dir;
+        document.getElementById('s1').textContent = 'column 1 · scrolled ' +
+          (dir === 'down' ? 'block-end' : 'block-start');
+      }
+    }, { passive: true });
+  });
+})();
+</script>
+</body>
+</html>
